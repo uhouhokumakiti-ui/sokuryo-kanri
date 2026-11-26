@@ -1,0 +1,876 @@
+/* 地質調査用測量管理アプリ
+   第1段階：現場管理の骨組み＋水準（器高式）
+   保存先：このスマホのブラウザ（localStorage）。キー名は他アプリと重ならない "sokuryo-kanri:" で始める。 */
+"use strict";
+
+const APP = {
+  name: "地質調査用測量管理アプリ",
+  short: "測量管理",
+  ver: "0.1.0",               // 更新したら sw.js の VERSION も同じ値に
+  key: "sokuryo-kanri:v1",
+  uiKey: "sokuryo-kanri:ui"
+};
+const SANS = 'system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif';
+const MONO = 'ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace';
+const SANS_SVG = SANS.replace(/"/g, "'");
+const MONO_SVG = MONO.replace(/"/g, "'");
+
+/* ---------- 小道具 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const str = (v, d = "") => typeof v === "string" ? v : (typeof v === "number" && Number.isFinite(v) ? String(v) : d);
+function num(v) {
+  const t = String(v ?? "").trim().replace(/^\+/, "");
+  if (!t || !/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+const r3 = v => Math.round(v * 1000) / 1000;
+const f3 = v => (v == null || !Number.isFinite(v)) ? "—" : v.toFixed(3);
+const fin = v => { const n = num(v); return n == null ? String(v ?? "").trim() : n.toFixed(3); };
+const pad2 = n => String(n).padStart(2, "0");
+function today() { const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+function ymd() { return today().replace(/-/g, ""); }
+function fmtDay(ts) { if (!ts) return ""; const d = new Date(ts); return (d.getMonth() + 1) + "月" + d.getDate() + "日"; }
+function fmtStamp(ts) { const d = new Date(ts); return d.getFullYear() + "/" + pad2(d.getMonth() + 1) + "/" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+function fmtJDate(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ""); return m ? (+m[1]) + "年" + (+m[2]) + "月" + (+m[3]) + "日" : (s || ""); }
+function daysAgo(ts) { if (!ts) return null; return Math.floor((Date.now() - ts) / 86400000); }
+const safeName = s => String(s || "").replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim().slice(0, 40) || "現場";
+
+/* ---------- 保存 ---------- */
+let DB;
+function blankDB() { return { app: "sokuryo-kanri", schema: 1, sites: [], lastBackup: null }; }
+function newLevel() {
+  return { date: today(), observer: "", start: { name: "BM-1", gh: "", bs: "" }, rows: [], opts: { dist: true, note: true } };
+}
+function newSite(name) {
+  const t = Date.now();
+  return { id: uid(), name, created: t, updated: t, lastBackup: null, level: newLevel(), trav: null, stake: null, gps: null, points: [] };
+}
+function normLevel(L) {
+  L = L && typeof L === "object" ? L : {};
+  const d = newLevel(), s = L.start || {}, o = L.opts || {};
+  return {
+    date: str(L.date, d.date), observer: str(L.observer),
+    start: { name: str(s.name, "BM-1"), gh: str(s.gh), bs: str(s.bs) },
+    rows: Array.isArray(L.rows) ? L.rows.filter(r => r && typeof r === "object").map(r => ({
+      id: str(r.id) || uid(), type: r.type === "TP" ? "TP" : "IS", name: str(r.name),
+      is: str(r.is), fs: str(r.fs), bs: str(r.bs), d: str(r.d), note: str(r.note)
+    })) : [],
+    opts: { dist: o.dist !== false, note: o.note !== false }
+  };
+}
+function normSite(s) {
+  s = s && typeof s === "object" ? s : {};
+  return {
+    id: str(s.id) || uid(), name: str(s.name).trim() || "無題の現場",
+    created: +s.created || Date.now(), updated: +s.updated || Date.now(), lastBackup: +s.lastBackup || null,
+    level: normLevel(s.level),
+    trav: s.trav ?? null, stake: s.stake ?? null, gps: s.gps ?? null,
+    points: Array.isArray(s.points) ? s.points : []
+  };
+}
+function load() {
+  let d = null;
+  try { const raw = localStorage.getItem(APP.key); if (raw) d = JSON.parse(raw); } catch (e) { d = null; }
+  DB = blankDB();
+  if (d && Array.isArray(d.sites)) { DB.sites = d.sites.map(normSite); DB.lastBackup = +d.lastBackup || null; }
+}
+let saveT = null;
+function writeNow() {
+  clearTimeout(saveT); saveT = null;
+  try { localStorage.setItem(APP.key, JSON.stringify(DB)); }
+  catch (e) { toast("保存できませんでした。空き容量やブラウザの設定を確認してください"); }
+}
+function save() { clearTimeout(saveT); saveT = setTimeout(writeNow, 300); }
+function flush() { if (saveT) writeNow(); }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+window.addEventListener("pagehide", flush);
+function touch(site) { site.updated = Date.now(); save(); }
+function askPersist() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+}
+
+/* ---------- 画面の状態 ---------- */
+const S = { view: "home", home: "list", siteId: null, tab: "level", levelView: "book", sheet: null };
+function saveUI() {
+  try { localStorage.setItem(APP.uiKey, JSON.stringify({ siteId: S.view === "site" ? S.siteId : null, tab: S.tab, levelView: S.levelView })); } catch (e) {}
+}
+function loadUI() {
+  try { const u = JSON.parse(localStorage.getItem(APP.uiKey) || "null"); if (u) { if (u.tab) S.tab = u.tab; if (u.levelView) S.levelView = u.levelView; return u; } } catch (e) {}
+  return null;
+}
+const site = () => DB.sites.find(s => s.id === S.siteId) || null;
+
+/* ---------- 水準の計算（器高式） ---------- */
+function levCalc(L) {
+  const rows = [], bands = [];
+  let ih = null, no = 1;
+  const g0 = num(L.start.gh), b0 = num(L.start.bs);
+  if (g0 != null && b0 != null) ih = r3(g0 + b0);
+  bands.push({ no: 1, ih, pending: b0 == null });
+  for (const r of L.rows) {
+    if (r.type === "IS") {
+      const v = num(r.is);
+      rows.push({ gh: (ih != null && v != null) ? r3(ih - v) : null, ih: null });
+    } else {
+      const f = num(r.fs), b = num(r.bs);
+      const gh = (ih != null && f != null) ? r3(ih - f) : null;
+      ih = (gh != null && b != null) ? r3(gh + b) : null;
+      no++;
+      rows.push({ gh, ih });
+      bands.push({ no, ih, pending: b == null });
+    }
+  }
+  let cur = bands[0];
+  for (const b of bands) if (b.ih != null) cur = b;
+  return { rows, bands, cur, g0 };
+}
+function profilePts(L) {
+  const c = levCalc(L);
+  return L.rows.map((r, i) => ({ n: r.name || "—", d: num(r.d), gh: c.rows[i].gh, tp: r.type === "TP" }))
+    .filter(p => p.d != null && p.gh != null).sort((a, b) => a.d - b.d);
+}
+/* 野帳の表（画面のPDF・CSV共通） */
+function bookRows(L, c) {
+  const out = [];
+  out.push({ kind: "g", no: c.bands[0].no, ih: c.bands[0].ih });
+  out.push({ kind: "r", name: L.start.name, d: "", bs: fin(L.start.bs), is: "", fs: "", ih: c.bands[0].ih, gh: c.g0, note: "既知点", tp: false, no: 1 });
+  let bi = 0;
+  L.rows.forEach((r, i) => {
+    const g = c.rows[i].gh;
+    if (r.type === "IS") {
+      out.push({ kind: "r", name: r.name, d: r.d.trim(), bs: "", is: fin(r.is), fs: "", ih: null, gh: g, note: r.note, tp: false, no: c.bands[bi].no });
+    } else {
+      bi++;
+      const nb = c.bands[bi];
+      out.push({ kind: "r", name: r.name, d: r.d.trim(), bs: fin(r.bs), is: "", fs: fin(r.fs), ih: nb.ih, gh: g, note: r.note, tp: true, no: c.bands[bi - 1].no });
+      if (i < L.rows.length - 1) out.push({ kind: "g", no: nb.no, ih: nb.ih });
+    }
+  });
+  return out;
+}
+
+/* ---------- 縦断面図（SVG。画面とPDFで共通） ---------- */
+function profileSVG(pts, W, H, k) {
+  const dMin = pts[0].d, dMax = pts[pts.length - 1].d;
+  const span = (dMax - dMin) || 1;
+  const minGap = pts.reduce((m, p, i) => i ? Math.min(m, (p.d - pts[i - 1].d) / span * (W - 70 * k)) : m, Infinity);
+  const rot = minGap < 44 * k;
+  const L = 48 * k, R = 16 * k, T = (rot ? 52 : 34) * k, B = (rot ? 78 : 44) * k;
+  let hMin = Math.min(...pts.map(p => p.gh)), hMax = Math.max(...pts.map(p => p.gh));
+  const rng = hMax - hMin;
+  const step = rng > 20 ? 5 : rng > 8 ? 2 : rng > 4 ? 1 : rng > 1.5 ? 0.5 : 0.2;
+  hMin = Math.floor(hMin / step) * step - step; hMax = Math.ceil(hMax / step) * step + step;
+  const sx = d => L + (d - dMin) / span * (W - L - R);
+  const sy = h => T + (hMax - h) / (hMax - hMin) * (H - T - B);
+  const ex = Math.max(1, Math.round(((H - T - B) / (hMax - hMin)) / ((W - L - R) / span)));
+  const fs = v => (v * k).toFixed(1);
+  let g = '<svg xmlns="http://www.w3.org/2000/svg" class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + SANS_SVG + '" role="img" aria-label="水準の縦断面図">';
+  g += '<rect width="' + W + '" height="' + H + '" fill="#ffffff"/>';
+  const dec = step < 1 ? 1 : 0;
+  for (let h = hMin; h <= hMax + 1e-9; h += step) {
+    const y = sy(h);
+    g += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#E4EBE6" stroke-width="' + k + '"/>';
+    g += '<text x="' + (L - 5 * k) + '" y="' + (y + 3.5 * k) + '" text-anchor="end" font-size="' + fs(9.5) + '" fill="#55665E" font-family="' + MONO_SVG + '">' + h.toFixed(dec) + '</text>';
+  }
+  const line = pts.map(p => sx(p.d) + "," + sy(p.gh)).join(" ");
+  g += '<polygon points="' + sx(dMin) + ',' + (H - B) + ' ' + line + ' ' + sx(dMax) + ',' + (H - B) + '" fill="#E9F1EC"/>';
+  g += '<polyline points="' + line + '" fill="none" stroke="#1D4636" stroke-width="' + (2 * k) + '"/>';
+  g += '<line x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - R) + '" y2="' + (H - B) + '" stroke="#55665E" stroke-width="' + k + '"/>';
+  pts.forEach(p => {
+    const x = sx(p.d), y = sy(p.gh), col = p.tp ? "#B3271E" : "#1D4636";
+    g += '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-width="' + (0.8 * k) + '" stroke-dasharray="' + (2 * k) + ' ' + (2 * k) + '"/>';
+    g += '<circle cx="' + x + '" cy="' + y + '" r="' + (3.6 * k) + '" fill="' + col + '"/>';
+    if (rot) {
+      g += '<text transform="translate(' + (x + 3.5 * k) + ',' + (y - 7 * k) + ') rotate(-90)" font-size="' + fs(9.5) + '" font-weight="600" fill="' + col + '" font-family="' + MONO_SVG + '">' + p.gh.toFixed(3) + '</text>';
+      g += '<text transform="translate(' + (x + 3.5 * k) + ',' + (H - B + 6 * k) + ') rotate(-90)" text-anchor="end" font-size="' + fs(9.5) + '" font-weight="700" fill="#10201A">' + esc(p.n) + ' ' + p.d + 'm</text>';
+    } else {
+      g += '<text x="' + x + '" y="' + (y - 8 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="600" fill="' + col + '" stroke="#ffffff" stroke-width="' + (3 * k) + '" paint-order="stroke" font-family="' + MONO_SVG + '">' + p.gh.toFixed(3) + '</text>';
+      g += '<text x="' + x + '" y="' + (H - B + 13 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="700" fill="#10201A">' + esc(p.n) + '</text>';
+      g += '<text x="' + x + '" y="' + (H - B + 25 * k) + '" text-anchor="middle" font-size="' + fs(9) + '" fill="#55665E" font-family="' + MONO_SVG + '">' + p.d + 'm</text>';
+    }
+  });
+  g += '<text x="' + L + '" y="' + (14 * k) + '" font-size="' + fs(10) + '" fill="#55665E">標高 (m)　縦の誇張 約×' + ex + '</text>';
+  return g + '</svg>';
+}
+
+/* ---------- 画面：ヘッダー・切り替え・タブ ---------- */
+const TABS = [
+  { k: "level", t: "水準", i: '<path d="M9 3h6v18H9z"/><path d="M9 7h3M9 11h3M9 15h3"/>' },
+  { k: "trav", t: "トラバース", i: '<path d="M4 19l5-9 6 4 5-9"/><circle cx="4" cy="19" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="15" cy="14" r="1.6"/><circle cx="20" cy="5" r="1.6"/>' },
+  { k: "stake", t: "杭打ち", i: '<path d="M12 21V9"/><path d="M8 3h8l-4 6z"/><path d="M5 21h14"/>' },
+  { k: "gps", t: "GPS", i: '<circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.8"/>' },
+  { k: "pts", t: "座標", i: '<path d="M5 6h14M5 12h14M5 18h14"/><circle cx="3" cy="6" r=".6"/><circle cx="3" cy="12" r=".6"/><circle cx="3" cy="18" r=".6"/>' }
+];
+const READY = { level: true };
+const SUBS = {
+  home: { key: "home", opts: [["list", "現場一覧"], ["intro", "使うにあたって"], ["guide", "詳しい使い方"]] },
+  level: { key: "levelView", opts: [["book", "野帳"], ["prof", "断面図"]] }
+};
+function subDef() { return S.view === "home" ? SUBS.home : (SUBS[S.tab] || null); }
+
+function renderHeader() {
+  const bar = $("#bar");
+  if (S.view === "home") {
+    const t = { list: "現場一覧", intro: "使うにあたって", guide: "詳しい使い方" }[S.home];
+    bar.innerHTML = '<div class="bar__top"><div class="bar__title"><div class="bar__name">' + t + '</div><div class="bar__sub">' + APP.name + '</div></div>' +
+      (S.home === "list" ? '<button class="iconbtn" data-act="newsite">＋ 新しい現場</button>' : '') + '</div>';
+    return;
+  }
+  const s = site();
+  let ctx = "";
+  if (S.tab === "level") {
+    const c = levCalc(s.level);
+    ctx = '<div class="ctx"><span class="ctx__lab">現在の器械点</span><span class="ctx__chip" id="cNo">' + c.cur.no + '</span><span class="ctx__lab">器械高</span><span class="ctx__val" id="cIH">' + f3(c.cur.ih) + '</span><span class="ctx__unit">m</span></div>';
+  }
+  bar.innerHTML = '<div class="bar__top"><button class="iconbtn" data-act="home" aria-label="現場一覧へ戻る">‹ 現場</button><div class="bar__title"><div class="bar__name">' + esc(s.name) + '</div><div class="bar__sub">' + TABS.find(t => t.k === S.tab).t + '</div></div><button class="iconbtn" data-act="out">出力</button></div>' + ctx;
+}
+function renderSub() {
+  const el = $("#sub"), d = subDef();
+  el.hidden = !d; if (!d) return;
+  el.innerHTML = '<div class="seg seg--full" role="group">' + d.opts.map(o => '<button data-sub="' + o[0] + '" aria-pressed="' + (S[d.key] === o[0]) + '">' + o[1] + '</button>').join("") + '</div>';
+}
+function renderTabs() {
+  const n = $("#tabs"); n.hidden = S.view !== "site";
+  n.innerHTML = TABS.map(t => '<button class="tab' + (READY[t.k] ? "" : " is-soon") + '" role="tab" data-tab="' + t.k + '" aria-selected="' + (S.tab === t.k) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + t.i + '</svg>' + t.t + '</button>').join("");
+}
+
+/* ---------- 画面：現場一覧 ---------- */
+function vHomeList() {
+  const ago = daysAgo(DB.lastBackup);
+  let h = '<div class="bk"><div><b>データはこのスマホの中だけに保存されています</b><small>' +
+    (DB.lastBackup ? 'すべての現場の最後のバックアップ：' + fmtDay(DB.lastBackup) + '（' + (ago === 0 ? "今日" : ago + "日前") + '）' : 'まだバックアップしていません') +
+    '</small></div><div class="btnrow"><button class="btn btn--sm btn--pri" data-act="backupall"' + (DB.sites.length ? "" : " disabled") + '>すべての現場をバックアップ</button><button class="btn btn--sm" data-act="restore">バックアップを読み込む</button></div></div>';
+  if (!DB.sites.length) {
+    h += '<section class="card"><div class="empty"><b>まだ現場がありません</b>右上の「＋ 新しい現場」か、下のボタンで作ります。<br>はじめての方は、上の「使うにあたって」を読んでください。</div><button class="btn btn--pri newsite" data-act="newsite">＋ 新しい現場をつくる</button></section>';
+    return h;
+  }
+  const list = DB.sites.slice().sort((a, b) => b.updated - a.updated);
+  h += list.map(s => {
+    const n = s.level.rows.length;
+    const changed = !s.lastBackup || s.updated > s.lastBackup;
+    const covered = DB.lastBackup && DB.lastBackup >= s.updated;
+    return '<div class="site"><button class="site__main" data-open="' + s.id + '"><div class="site__nm">' + esc(s.name) + '</div>' +
+      '<div class="site__meta">最終更新 ' + fmtStamp(s.updated) + '</div><div class="site__cnt">' +
+      '<span>水準 ' + (n ? n + " 行" : "未入力") + '</span>' + (changed && !covered ? '<span class="warn">バックアップ後に変更あり</span>' : '') +
+      '</div></button><button class="site__more" data-sitemenu="' + s.id + '" aria-label="' + esc(s.name) + 'の操作">⋯</button></div>';
+  }).join("");
+  return h;
+}
+
+/* ---------- 画面：水準 ---------- */
+function numIn(id, attrs, val, ph, extra) {
+  return '<input class="f__in num" id="' + id + '" ' + attrs + ' inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + (ph || "0.000") + '" value="' + esc(val) + '"' + (extra || "") + '>';
+}
+function fieldBox(label, id, attrs, val, cls, ph) {
+  return '<div class="f' + (cls ? " " + cls : "") + '"><label class="f__lab" for="' + id + '">' + label + '</label>' + numIn(id, attrs, val, ph) + '</div>';
+}
+function vLevelBook(L) {
+  let h = '<section class="card"><div class="card__hd"><b>観測情報</b><span>PDFの見出しに載ります</span></div><div class="fields">' +
+    '<div class="f"><label class="f__lab" for="lvDate">観測日</label><input class="f__in" type="date" id="lvDate" data-f="date" value="' + esc(L.date) + '"></div>' +
+    '<div class="f f--wide"><label class="f__lab" for="lvObs">観測者</label><input class="f__in" id="lvObs" data-f="observer" placeholder="氏名" autocomplete="name" value="' + esc(L.observer) + '"></div></div>' +
+    '<div class="opts"><label class="chk"><input type="checkbox" data-opt="dist"' + (L.opts.dist ? " checked" : "") + '>追加距離を入れる</label><label class="chk"><input type="checkbox" data-opt="note"' + (L.opts.note ? " checked" : "") + '>備考を入れる</label></div></section>';
+  h += '<section class="card"><div class="card__hd"><b>既知点</b><span>出発点の標高と後視</span></div><div class="fields">' +
+    '<div class="f f--wide"><label class="f__lab" for="lvSN">点名</label><input class="f__in" id="lvSN" data-f="start.name" placeholder="BM-1" value="' + esc(L.start.name) + '"></div>' +
+    '<div class="f"><label class="f__lab" for="lvGH">既知標高 (m)</label><div class="f__pm">' + numIn("lvGH", 'data-f="start.gh"', L.start.gh) + '<button class="pm" data-neg="lvGH" aria-label="プラスとマイナスを切り替える">±</button></div></div>' +
+    fieldBox("後視 B.S. (m)", "lvSB", 'data-f="start.bs"', L.start.bs, "f--bs") + '</div></section>';
+  h += band(0);
+  if (!L.rows.length) h += '<p class="note" style="margin:6px 4px 10px">下のボタンで観測の行を足していきます。</p>';
+  let bi = 0;
+  L.rows.forEach(r => {
+    const tp = r.type === "TP";
+    h += '<div class="row' + (tp ? " is-red" : "") + '" data-rowbox="' + r.id + '"><div class="row__hd">' +
+      '<input class="row__nm" id="nm_' + r.id + '" data-row="' + r.id + '" data-k="name" aria-label="点名" placeholder="' + (tp ? "移器点名" : "点名") + '" value="' + esc(r.name) + '">' +
+      '<div class="seg"><button data-type="' + r.id + '" data-v="IS" aria-pressed="' + !tp + '">中間視</button><button class="is-red" data-type="' + r.id + '" data-v="TP" aria-pressed="' + tp + '">盛替</button></div>' +
+      '<button class="rowbtn" data-ins="' + r.id + '" aria-label="この下に中間視を足す">＋</button>' +
+      '<button class="rowbtn rowbtn--del" data-delrow="' + r.id + '" aria-label="この行を消す">✕</button></div><div class="fields">';
+    if (tp) h += fieldBox("前視 F.S. (m)", "fs_" + r.id, 'data-row="' + r.id + '" data-k="fs"', r.fs, "f--fs") + fieldBox("後視 B.S. (m)", "bs_" + r.id, 'data-row="' + r.id + '" data-k="bs"', r.bs, "f--bs");
+    else h += fieldBox("中間視 I.S. (m)", "is_" + r.id, 'data-row="' + r.id + '" data-k="is"', r.is);
+    if (L.opts.dist) h += fieldBox("追加距離 (m)", "d_" + r.id, 'data-row="' + r.id + '" data-k="d"', r.d, "", "—");
+    if (L.opts.note) h += '<div class="f f--wide"><label class="f__lab" for="nt_' + r.id + '">備考</label><input class="f__in" id="nt_' + r.id + '" data-row="' + r.id + '" data-k="note" placeholder="—" value="' + esc(r.note) + '"></div>';
+    h += '</div><div class="row__out"><span class="lab">地盤高 G.H.</span><span class="val" data-gh="' + r.id + '">—</span><span class="lab">m</span></div></div>';
+    if (tp) { bi++; h += band(bi); }
+  });
+  h += '<div class="adddock"><button class="btn btn--pri" data-addrow="IS">＋ 中間視</button><button class="btn btn--red" data-addrow="TP">＋ 盛り替え</button></div>';
+  return h;
+}
+function band(i) {
+  return '<div class="band" data-band="' + i + '"><span class="band__no">' + (i + 1) + '</span><span class="band__lab">器械高</span><span class="band__val">—</span><span class="band__lab">m</span></div>';
+}
+function refreshLevel() {
+  const s = site(); if (!s) return;
+  const L = s.level, c = levCalc(L);
+  L.rows.forEach((r, i) => { const e = document.querySelector('[data-gh="' + r.id + '"]'); if (e) { e.textContent = f3(c.rows[i].gh); e.classList.toggle("is-null", c.rows[i].gh == null); } });
+  c.bands.forEach((b, i) => { const e = document.querySelector('[data-band="' + i + '"]'); if (e) { e.querySelector(".band__val").textContent = f3(b.ih); e.classList.toggle("is-pending", b.ih == null); } });
+  const n = $("#cNo"), ih = $("#cIH"); if (n) n.textContent = c.cur.no; if (ih) ih.textContent = f3(c.cur.ih);
+}
+function vLevelProf(L) {
+  const pts = profilePts(L);
+  if (pts.length < 2) {
+    return '<section class="card"><div class="empty"><b>断面図はまだ描けません</b>追加距離と地盤高がそろった点が 2 点以上になると表示します。<br>野帳の「追加距離を入れる」をオンにして、各点の起点からの距離を入れてください。</div></section>';
+  }
+  return '<section class="card"><div class="card__hd"><b>縦断面図</b><span>各点の標高つき</span></div><div class="figwrap">' + profileSVG(pts, 360, 250, 1) + '</div>' +
+    '<div class="legend"><span><i style="background:#1D4636"></i>中間視の点</span><span><i style="background:#B3271E"></i>盛り替え点</span></div></section>' +
+    '<section class="card"><div class="card__hd"><b>各点の標高</b></div><div class="figwrap"><table class="tbl"><thead><tr><th>測点</th><th class="n">追加距離 (m)</th><th class="n">地盤高 (m)</th></tr></thead><tbody>' +
+    pts.map(p => '<tr' + (p.tp ? ' class="is-tp"' : '') + '><td class="nm">' + esc(p.n) + '</td><td class="n">' + p.d + '</td><td class="n">' + p.gh.toFixed(3) + '</td></tr>').join("") + '</tbody></table></div></section>' +
+    '<p class="note">横軸は「追加距離」（起点からの距離）。追加距離を入れていない点は断面図に出しません。観測記録PDFにもこの図が入ります。</p>';
+}
+
+/* ---------- 画面：準備中の機能 ---------- */
+const PLAN = {
+  trav: { t: "トラバース", when: "杭打ちのあとに追加", items: ["開放トラバース。行ごとに「放射／移器」を選ぶ", "出発は座標リストの点から、または仮の座標で組む", "角度は「304.0150」の形で1欄に入力", "観測／配置図の切り替え。求めた点は座標リストへ"] },
+  stake: { t: "杭打ち（逆トラ）", when: "次に追加", items: ["「据え付け／杭打ち」の切り替え", "目標点ごとに後視 0° の右回り水平角と距離", "仮杭を観測して「ここへ盛り替え」", "盛り替えの履歴と配置図"] },
+  gps: { t: "GPS（座標の合わせ込み）", when: "トラバースのあとに追加", items: ["座標リストから基準点を選び、GPSの座標を打ち込む", "ずれを5段階で判定（良好〜10mm／許容〜20mm／精度注意〜100mm／要確認〜1m／危険）", "3点以上なら縮尺補正で合うかも判定", "SIMAで共有（いつものSIMAファイルの形式に合わせる）"] },
+  pts: { t: "座標", when: "杭打ちと一緒に追加", items: ["1つの点にローカル座標と正規座標を並べて持つ", "トラバース・仮杭の点も自動で入る", "ローカルだけの点をまとめて正規に変換", "Excelからの貼り付け、CSV・SIMAの読み込み"] }
+};
+function vSoon(k) {
+  const p = PLAN[k];
+  return '<section class="card soon"><div class="card__hd"><b>' + p.t + '</b><span class="sp when">' + p.when + '</span></div><ul>' + p.items.map(x => '<li>' + x + '</li>').join("") + '</ul>' +
+    '<p class="note">この機能は準備中です。モックで決めた形で順番に追加します。</p></section>';
+}
+
+/* ---------- 画面：使うにあたって ---------- */
+function vIntro() {
+  return '<section class="card warnc"><div class="card__hd"><b>データの保存について（必ずお読みください）</b></div><ul class="ilist">' +
+    '<li>入力したデータは、<b>このスマホのブラウザの中</b>（サイトごとの保存領域）に保存されます。会社のサーバーやクラウドには送られません。</li>' +
+    '<li>次のことをすると、<b>データが消えます</b>。<ul class="sub2"><li>ブラウザの設定で「閲覧履歴データ」「Cookieとサイトデータ」「キャッシュ」を消す</li><li>ブラウザのアプリを削除・初期化する</li><li>スマホの機種変更・初期化</li></ul></li>' +
+    '<li>iPhoneは、ホーム画面に追加せずにSafariで開いているだけだと、しばらく使わないうちにデータが消えることがあります。<b>ホーム画面に追加して</b>使ってください。</li>' +
+    '<li>別のスマホやパソコンとは、データは共有されません。</li>' +
+    '<li>区切りのよいところで<b>バックアップを共有</b>し、チャットやメールで自分あてに送っておいてください。</li></ul>' +
+    '<p class="note" id="persistNote"></p></section>' +
+    '<section class="card"><div class="card__hd"><b>このアプリでできること</b></div><ul class="ilist">' +
+    '<li>水準測量（器高式）の野帳と縦断面図 <span class="kbd">使えます</span></li>' +
+    '<li>杭打ち（逆トラバース）の角度・距離と、仮杭への盛り替え <span class="kbd">次に追加</span></li>' +
+    '<li>開放トラバース（放射・移器）の座標計算と配置図 <span class="kbd">準備中</span></li>' +
+    '<li>図面の座標をGPSの座標に合わせて変換し、SIMAで渡す <span class="kbd">準備中</span></li>' +
+    '<li>現場ごとの座標リスト（ローカル座標と正規座標） <span class="kbd">準備中</span></li></ul>' +
+    '<p class="note">データは現場名ごとにまとめて保存します。一度開けば、電波のない現場でも使えます。</p></section>' +
+    '<section class="card"><div class="card__hd"><b>ホーム画面に追加する</b><span>最初に一度だけ</span></div><ul class="ilist">' +
+    '<li><b>iPhone（Safari）</b>：画面下の共有ボタン → <span class="kbd">ホーム画面に追加</span></li>' +
+    '<li><b>Android（Chrome）</b>：右上の︙メニュー → <span class="kbd">ホーム画面に追加</span> または <span class="kbd">アプリをインストール</span></li></ul>' +
+    '<p class="note">追加したアイコン（名前は「' + APP.short + '」）から開くと、アプリのように全画面で使えます。</p></section>' +
+    '<section class="card"><div class="card__hd"><b>バックアップと読み込み</b></div><ul class="ilist">' +
+    '<li><b>バックアップ</b>：現場一覧の <span class="kbd">すべての現場をバックアップ</span>、または現場の中の <span class="kbd">出力</span> → <span class="kbd">現場のバックアップ</span>。共有画面が開くので、チャットやメールで自分あてに送るか、ファイルに保存します。</li>' +
+    '<li><b>読み込み</b>：現場一覧の <span class="kbd">バックアップを読み込む</span> で、保存しておいたファイルを選びます。機種変更のときもこの方法で移します。</li></ul></section>' +
+    '<section class="card"><div class="card__hd"><b>計算の決まり</b></div><ul class="ilist">' +
+    '<li>水準は器高式。器械高 ＝ 地盤高 ＋ 後視、地盤高 ＝ 器械高 － 前視（中間視）。</li>' +
+    '<li>座標は <b>X が北、Y が東</b>（測量座標）。水平角は後視を 0° にした右回り。（杭打ち・トラバースで使います）</li>' +
+    '<li>計算結果は、観測した人が確認してから使ってください。</li></ul></section>' +
+    '<div class="btnrow"><button class="btn btn--pri" data-sub="guide">詳しい使い方を見る</button></div>' +
+    '<p class="ver">' + APP.name + '　バージョン ' + APP.ver + '</p>';
+}
+async function fillPersistNote() {
+  const el = $("#persistNote"); if (!el) return;
+  try {
+    if (navigator.storage && navigator.storage.persisted) {
+      const p = await navigator.storage.persisted();
+      el.textContent = p ? "この端末では、データが自動で消されにくい設定になっています（それでもバックアップは必要です）。" : "この端末では、空き容量が少ないときなどにブラウザがデータを消すことがあります。";
+    }
+  } catch (e) {}
+}
+
+/* ---------- 画面：詳しい使い方（簡略図＋番号） ---------- */
+const MB = {
+  hd: o => '<div class="m-hd"><i></i><span>' + (o.t || "現場名") + '</span><i></i></div>',
+  ctx: o => '<div class="m-ctx">' + o.t + '</div>',
+  seg: o => '<div class="m-seg">' + o.opts.map((t, i) => '<span' + (i === o.on ? ' class="on"' : '') + '>' + t + '</span>').join("") + '</div>',
+  card: o => '<div class="m-card"><b>' + o.t + '</b>' + (o.inputs ? '<span class="m-in">' + '<em></em>'.repeat(o.inputs) + '</span>' : '') + '<i></i>'.repeat(o.lines || 0) + '</div>',
+  row: o => '<div class="m-row' + (o.c ? " " + o.c : "") + '"><b>' + o.t + '</b><span class="m-in"><em></em><em></em></span></div>',
+  band: o => '<div class="m-band">' + o.t + '</div>',
+  btns: o => '<div class="m-btns"><span class="' + (o.ca || "") + '">' + o.a + '</span><span class="' + (o.cb || "red") + '">' + o.b + '</span></div>',
+  fig: o => '<div class="m-fig">' + o.svg + '</div>',
+  list: o => '<div class="m-list">' + o.rows.map(r => '<div><span>' + r[0] + '</span><em>' + r[1] + '</em></div>').join("") + '</div>',
+  site: o => '<div class="m-site"><b>' + o.t + '</b><i>⋯</i></div>',
+  warn: o => '<div class="m-warn">' + o.t + '</div>',
+  share: () => '<div class="m-share"><div class="f"><i></i><span>現場_水準野帳.pdf</span></div><div class="t"><span></span><span></span><span></span><span></span></div></div>',
+  gap: () => '<div class="m-gap"></div>',
+  tabs: o => '<div class="m-tabs">' + ["水準", "トラバ", "杭打ち", "GPS", "座標"].map((t, i) => '<span' + (i === o.on ? ' class="on"' : '') + '>' + t + '</span>').join("") + '</div>'
+};
+function mini(blocks) {
+  return '<div class="mini" aria-hidden="true">' + blocks.map(b => {
+    const [type, o = {}, mk, mkl] = b;
+    return '<div class="m-b">' + MB[type](o) + (mk ? '<span class="mk">' + mk + '</span>' : '') + (mkl ? '<span class="mk mk--l">' + mkl + '</span>' : '') + '</div>';
+  }).join("") + '</div>';
+}
+const SVG_PROF = '<svg viewBox="0 0 100 40"><path d="M4 12L30 18L44 24L58 28L76 20L96 32V38H4Z" fill="#E9F1EC"/><path d="M4 12L30 18L44 24L58 28L76 20L96 32" fill="none" stroke="#1D4636" stroke-width="1.6"/><g fill="#1D4636"><circle cx="4" cy="12" r="2"/><circle cx="30" cy="18" r="2"/><circle cx="58" cy="28" r="2"/><circle cx="76" cy="20" r="2"/><circle cx="96" cy="32" r="2"/></g><circle cx="44" cy="24" r="2" fill="#B3271E"/></svg>';
+function gsec(id, title, lead, parts, tip) {
+  return '<section class="card" id="g-' + id + '"><div class="card__hd"><b>' + title + '</b></div><p class="glead">' + lead + '</p>' +
+    parts.map(p => '<div class="gwrap">' + (p.cap ? '<div class="gcap">' + p.cap + '</div>' : '') + mini(p.mini) + '<ol class="gl">' + p.items.map(x => '<li>' + x + '</li>').join("") + '</ol></div>').join("") +
+    (tip ? '<div class="gtip">' + tip + '</div>' : '') + '</section>';
+}
+function vGuide() {
+  const idx = [["sites", "現場の管理"], ["common", "画面のつくり"], ["level", "水準"], ["out", "出力と共有"], ["next", "これから増える機能"]];
+  return '<div class="chips">' + idx.map(x => '<button class="chip" data-goto="g-' + x[0] + '">' + x[1] + '</button>').join("") + '</div>' +
+    gsec("sites", "現場の管理", "データは現場名ごとにまとめて保存します。", [{
+      mini: [["hd", { t: "現場一覧" }, 1], ["seg", { opts: ["一覧", "使う前に", "使い方"], on: 0 }], ["warn", { t: "データはこのスマホの中だけに…" }, 2], ["site", { t: "A地区造成" }, 3], ["site", { t: "B橋梁下部" }], ["gap"]],
+      items: ["<b>＋ 新しい現場</b>：現場名を入れて作る", "<b>バックアップ</b>：すべての現場をまとめて共有。読み込みもここから", "現場名を押すと開く。右の <b>⋯</b> で名前の変更・複製・バックアップ・削除"]
+    }], "<b>ヒント</b>　「バックアップ後に変更あり」と出ている現場は、まだバックアップに入っていない変更があります。")+
+    gsec("common", "画面のつくり", "どの機能も同じつくりです。", [{
+      mini: [["hd", {}, 2, 1], ["ctx", { t: "器械点 1　器械高 11.425 m" }, 3], ["seg", { opts: ["野帳", "断面図"], on: 0 }, 4], ["card", { t: "入力", inputs: 3 }], ["row", { t: "No.1" }], ["row", { t: "No.2" }], ["tabs", { on: 0 }, 5]],
+      items: ["<b>‹ 現場</b>：現場一覧に戻る", "<b>出力</b>：PDF・CSV・バックアップを選ぶと、すぐ共有画面が開く", "<b>帯</b>：いまの器械点・器械高など、作業中に見たい値", "<b>切り替え</b>：画面の上に固定。下までスクロールしてもすぐ切り替えられる", "<b>タブ</b>：水準・トラバース・杭打ち・GPS・座標を切り替える（薄い表示は準備中）"]
+    }]) +
+    gsec("level", "水準", "器高式の野帳です。地盤高と器械高は自動で計算します。", [{
+      mini: [["hd"], ["ctx", { t: "器械点 2　器械高 10.000 m" }], ["seg", { opts: ["野帳", "断面図"], on: 0 }, 1], ["card", { t: "観測情報", inputs: 2 }, 2], ["card", { t: "既知点", inputs: 3 }, 3], ["band", { t: "器械高 11.425" }], ["row", { t: "No.1 中間視" }, 4], ["row", { t: "TP-1 盛替", c: "red" }, 5], ["btns", { a: "＋中間視", b: "＋盛り替え" }, 6], ["tabs", { on: 0 }]],
+      items: ["<b>野帳／断面図</b>を切り替える", "<b>観測情報</b>：観測日と観測者。PDFの見出しに載る。追加距離・備考の入力欄はここでオン・オフ", "<b>既知点</b>：点名・既知標高・後視。標高がマイナスのときは <b>±</b> を押す", "<b>中間視の行</b>：中間視と追加距離を入れると地盤高が出る", "<b>盛替の行</b>：前視と後視を入れると、次の器械高の帯ができる", "下のボタンで行を足す。点名は前の行から自動で続き番号が入る（書き換えられる）。行の右の <b>＋</b> でその下に差し込み"]
+    }, {
+      cap: "断面図", mini: [["hd"], ["ctx", { t: "器械点 2　器械高 10.000 m" }], ["seg", { opts: ["野帳", "断面図"], on: 1 }], ["fig", { svg: SVG_PROF }, 1], ["list", { rows: [["No.0", "9.793"], ["No.1", "9.507"], ["TP-1", "9.185"]] }, 2], ["tabs", { on: 0 }]],
+      items: ["横軸は<b>追加距離</b>。追加距離を入れた点を結び、各点の標高を表示する。赤い点は盛り替え点", "各点の標高の一覧"]
+    }], "<b>ヒント</b>　数字の欄で改行（次へ）を押すと、次の入力欄に移ります。追加距離は起点からの距離（累加距離）で入れます。") +
+    gsec("out", "出力と共有", "出力は、スマホの共有画面からそのまま送ります。", [{
+      mini: [["hd", {}, 1], ["gap"], ["list", { rows: [["観測記録", "PDF"], ["処理用", "CSV"], ["バックアップ", "JSON"]] }, 2], ["gap"], ["share", {}, 3], ["gap"]],
+      items: ["右上の<b>出力</b>を押す", "出力するものを選ぶ。<b>PDF</b>は観測記録（野帳と断面図）、<b>CSV</b>はデータ処理用、<b>バックアップ</b>は現場の全データ", "すぐに<b>共有画面</b>が開く。チャット・メール・ファイルに保存など、送り先を選ぶ"]
+    }], "<b>ファイル名</b>　「現場名_種類_日付」で自動で付きます（例：A地区造成_水準野帳_" + ymd() + ".pdf）。共有画面が使えないブラウザでは、ファイルとして保存します。") +
+    '<section class="card soon" id="g-next"><div class="card__hd"><b>これから増える機能</b></div><ul>' +
+    '<li><b>杭打ち（逆トラ）</b>と<b>座標</b>：次に追加</li><li><b>トラバース</b>：そのあと</li><li><b>GPS</b>（座標の合わせ込み・SIMA）：そのあと</li></ul><p class="note">追加したときに、この説明も足します。</p></section>';
+}
+
+/* ---------- 画面：出力シート・現場メニュー ---------- */
+function sheetHTML() {
+  const sh = S.sheet;
+  if (sh.kind === "out") {
+    const s = site(), items = [];
+    if (S.tab === "level") {
+      items.push(["pdf", "観測記録 PDF", "水準野帳と縦断面図", "PDF"]);
+      items.push(["csv", "処理用 CSV", "表計算で扱いやすい野帳の表", "CSV"]);
+    }
+    items.push(["json", "現場のバックアップ", "この現場のすべてのデータ", "JSON"]);
+    return '<h2>出力</h2><div class="note" style="margin:0 0 4px">' + esc(s.name) + '／' + TABS.find(t => t.k === S.tab).t + '</div>' +
+      '<h3>選ぶとすぐ共有画面が開きます</h3>' + items.map(it => '<button class="outitem" data-export="' + it[0] + '"><span><b>' + it[1] + '</b><small>' + it[2] + '</small></span><span class="ext">' + it[3] + '</span></button>').join("") +
+      '<div class="btnrow" style="margin-top:10px"><button class="btn" data-act="closesheet">閉じる</button></div>';
+  }
+  if (sh.kind === "site") {
+    const s = DB.sites.find(x => x.id === sh.id); if (!s) return "";
+    return '<h2>' + esc(s.name) + '</h2><div class="note" style="margin:0 0 8px">作成 ' + fmtStamp(s.created) + '　最終更新 ' + fmtStamp(s.updated) + (s.lastBackup ? '　バックアップ ' + fmtStamp(s.lastBackup) : '') + '</div>' +
+      '<button class="outitem" data-smenu="open"><span><b>開く</b></span></button>' +
+      '<button class="outitem" data-smenu="rename"><span><b>名前を変える</b></span></button>' +
+      '<button class="outitem" data-smenu="copy"><span><b>複製する</b><small>同じ内容の現場をもう一つ作る</small></span></button>' +
+      '<button class="outitem" data-smenu="backup"><span><b>バックアップを共有</b><small>この現場だけ</small></span><span class="ext">JSON</span></button>' +
+      '<button class="outitem is-dan" data-smenu="delete"><span><b>削除する</b><small>元に戻せません</small></span></button>' +
+      '<div class="btnrow" style="margin-top:10px"><button class="btn" data-act="closesheet">閉じる</button></div>';
+  }
+  return "";
+}
+
+/* ---------- 描画 ---------- */
+function render(keepScroll) {
+  const sc = $("#scroll"), top = sc.scrollTop;
+  if (S.view === "site" && !site()) S.view = "home";
+  renderHeader(); renderSub(); renderTabs();
+  if (S.view === "home") {
+    sc.innerHTML = S.home === "intro" ? vIntro() : S.home === "guide" ? vGuide() : vHomeList();
+    if (S.home === "intro") fillPersistNote();
+  } else {
+    const s = site();
+    if (S.tab === "level") { sc.innerHTML = S.levelView === "prof" ? vLevelProf(s.level) : vLevelBook(s.level); if (S.levelView === "book") { refreshLevel(); markBad(); } }
+    else sc.innerHTML = vSoon(S.tab);
+  }
+  sc.scrollTop = keepScroll ? top : 0;
+  $("#sheet").hidden = $("#scrim").hidden = !S.sheet;
+  $("#sheet").innerHTML = S.sheet ? sheetHTML() : "";
+  saveUI();
+}
+function markBad() { document.querySelectorAll(".f__in.num").forEach(validate); }
+function validate(el) { if (el.classList.contains("num")) el.classList.toggle("is-bad", !!el.value.trim() && num(el.value) == null); }
+
+/* ---------- トースト・ダイアログ ---------- */
+function toast(m) {
+  const t = $("#toast"); t.textContent = m; t.classList.add("is-on");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("is-on"), 2400);
+}
+function dialog({ title, body = "", input = null, buttons }) {
+  return new Promise(res => {
+    const w = document.createElement("div");
+    w.className = "dlg-wrap";
+    w.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><h2>' + esc(title) + '</h2>' + (body ? '<p>' + body + '</p>' : '') +
+      (input ? '<input class="f__in" id="dlgIn" maxlength="60" value="' + esc(input.value || "") + '" placeholder="' + esc(input.ph || "") + '">' : '') +
+      '<div class="dlg__btns">' + buttons.map((b, i) => '<button class="btn ' + (b.kind === "pri" ? "btn--pri" : b.kind === "dan" ? "btn--red" : "") + '" data-i="' + i + '">' + esc(b.label) + '</button>').join("") + '</div></div>';
+    document.body.appendChild(w);
+    const inp = w.querySelector("#dlgIn");
+    const close = v => { w.remove(); res({ btn: v, value: inp ? inp.value.trim() : null }); };
+    w.addEventListener("click", e => {
+      const b = e.target.closest("[data-i]");
+      if (b) close(buttons[+b.dataset.i].value);
+      else if (e.target === w) close(null);
+    });
+    if (inp) {
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") { const p = buttons.find(b => b.kind === "pri"); close(p ? p.value : null); } });
+    } else { const p = w.querySelector(".btn--pri,.btn--red"); if (p) p.focus(); }
+  });
+}
+function busy(on, msg) {
+  let b = $("#busy");
+  if (on) { if (!b) { b = document.createElement("div"); b.id = "busy"; b.className = "busy"; document.body.appendChild(b); } b.textContent = msg || "作成中…"; }
+  else if (b) b.remove();
+}
+
+/* ---------- 共有（共有画面が使えないときはファイル保存） ---------- */
+async function shareFile(blob, name, onDone) {
+  const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+  let can = false;
+  try { can = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { can = false; }
+  if (can) {
+    try { await navigator.share({ files: [file], title: name }); if (onDone) onDone(); return; }
+    catch (e) {
+      if (e && e.name === "AbortError") return;
+      if (e && e.name === "NotAllowedError") {
+        /* 作成に時間がかかると、スマホが「操作の直後ではない」と判断して共有を止めることがある。もう一度押してもらう */
+        const r = await dialog({ title: "共有の準備ができました", body: esc(name), buttons: [{ label: "共有する", value: "go", kind: "pri" }, { label: "やめる", value: null }] });
+        if (r.btn !== "go") return;
+        try { await navigator.share({ files: [file], title: name }); if (onDone) onDone(); return; }
+        catch (e2) { if (e2 && e2.name === "AbortError") return; }
+      }
+    }
+  }
+  download(file, name);
+  if (onDone) onDone();
+}
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 1500);
+  toast("ファイルとして保存しました");
+}
+
+/* ---------- CSV ---------- */
+function levelCSV(s) {
+  const L = s.level, c = levCalc(L), rows = bookRows(L, c);
+  const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const head = ["器械点", "測点"].concat(L.opts.dist ? ["追加距離"] : [], ["後視BS", "中間視IS", "前視FS", "器械高IH", "地盤高GH"], L.opts.note ? ["備考"] : []);
+  const lines = [head.map(q).join(",")];
+  rows.filter(r => r.kind === "r").forEach(r => {
+    lines.push([r.no, q(r.name)].concat(L.opts.dist ? [q(r.d)] : [], [q(r.bs), q(r.is), q(r.fs), r.ih == null ? "" : r.ih.toFixed(3), r.gh == null ? "" : r.gh.toFixed(3)], L.opts.note ? [q(r.note)] : []).join(","));
+  });
+  return new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+}
+
+/* ---------- PDF（ページを画像にして自前でPDFに詰める。日本語フォントの埋め込み不要） ---------- */
+function makePdf(pages) {
+  const PW = 595.28, PH = 841.89;
+  const enc = new TextEncoder(), chunks = [], offs = [];
+  let len = 0;
+  const push = x => { const b = typeof x === "string" ? enc.encode(x) : x; chunks.push(b); len += b.length; };
+  const obj = (id, body) => { offs[id] = len; push(id + " 0 obj\n" + body + "\nendobj\n"); };
+  push("%PDF-1.4\n"); push(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [" + pages.map((_, i) => (3 + i * 3) + " 0 R").join(" ") + "] /Count " + pages.length + " >>");
+  pages.forEach((p, i) => {
+    const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2;
+    obj(pid, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources << /XObject << /Im" + i + " " + iid + " 0 R >> >> /Contents " + cid + " 0 R >>");
+    const cs = "q " + PW + " 0 0 " + PH + " 0 0 cm /Im" + i + " Do Q";
+    obj(cid, "<< /Length " + cs.length + " >>\nstream\n" + cs + "\nendstream");
+    offs[iid] = len;
+    push(iid + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + p.w + " /Height " + p.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + p.jpeg.length + " >>\nstream\n");
+    push(p.jpeg); push("\nendstream\nendobj\n");
+  });
+  const total = 3 + pages.length * 3, xref = len;
+  let x = "xref\n0 " + total + "\n0000000000 65535 f \n";
+  for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, "0") + " 00000 n \n";
+  push(x + "trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+  return new Blob(chunks, { type: "application/pdf" });
+}
+function newPage() {
+  const cv = document.createElement("canvas"); cv.width = 1240; cv.height = 1754;
+  const ctx = cv.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.textBaseline = "middle";
+  return { cv, ctx };
+}
+function toJpeg(cv) {
+  return new Promise((res, rej) => cv.toBlob(b => {
+    if (!b) { rej(new Error("画像にできませんでした")); return; }
+    b.arrayBuffer().then(a => res({ jpeg: new Uint8Array(a), w: cv.width, h: cv.height }), rej);
+  }, "image/jpeg", 0.9));
+}
+function svgImage(svg) {
+  return new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
+}
+function fitText(ctx, t, w) {
+  t = String(t ?? "");
+  if (ctx.measureText(t).width <= w) return t;
+  while (t.length > 1 && ctx.measureText(t + "…").width > w) t = t.slice(0, -1);
+  return t + "…";
+}
+function pdfHead(ctx, s, L, title, M, W) {
+  ctx.fillStyle = "#000"; ctx.textAlign = "left";
+  ctx.font = "700 40px " + SANS; ctx.fillText(title, M, M + 26);
+  ctx.font = "400 18px " + SANS; ctx.fillStyle = "#444"; ctx.fillText(APP.name, M, M + 70);
+  ctx.textAlign = "right"; ctx.fillStyle = "#000"; ctx.font = "400 21px " + SANS;
+  const rx = W - M;
+  ctx.fillText(fitText(ctx, "現場名　" + s.name, 560), rx, M + 8);
+  ctx.fillText("観測日　" + (fmtJDate(L.date) || "　　　　"), rx, M + 40);
+  ctx.fillText(fitText(ctx, "観測者　" + (L.observer || "　　　　　"), 560), rx, M + 72);
+  ctx.fillRect(M, M + 98, W - 2 * M, 3);
+}
+function pdfFoot(ctx, note, p, n, M, W, H) {
+  ctx.font = "400 17px " + SANS; ctx.fillStyle = "#333"; ctx.textAlign = "left";
+  if (note) ctx.fillText(note, M, H - M - 30);
+  ctx.fillText("作成 " + fmtStamp(Date.now()), M, H - M);
+  ctx.textAlign = "right"; ctx.fillText(p + " / " + n, W - M, H - M);
+}
+async function levelPdf(s) {
+  const L = s.level, c = levCalc(L), rows = bookRows(L, c);
+  const W = 1240, H = 1754, M = 76;
+  const cols = [{ k: "name", t: "測点", w: 1.7, al: "l" }];
+  if (L.opts.dist) cols.push({ k: "d", t: "追加距離", w: 1.1 });
+  cols.push({ k: "bs", t: "後視 B.S." }, { k: "is", t: "中間視 I.S." }, { k: "fs", t: "前視 F.S." }, { k: "ih", t: "器械高 I.H." }, { k: "gh", t: "地盤高 G.H." });
+  if (L.opts.note) cols.push({ k: "note", t: "備考", w: 1.9, al: "l" });
+  cols.forEach(cl => cl.w = cl.w || 1.15);
+  const tw = cols.reduce((a, cl) => a + cl.w, 0);
+  let x = M; cols.forEach(cl => { cl.x = x; cl.px = (W - 2 * M) * cl.w / tw; x += cl.px; });
+  const TOP = M + 128, TH = 48, RH = 40, FOOT = 90;
+  const per = Math.floor((H - M - FOOT - TOP - TH) / RH);
+  const chunks = [];
+  for (let i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
+  const pts = profilePts(L), hasProf = pts.length >= 2;
+  const total = chunks.length + (hasProf ? 1 : 0);
+  const pages = [];
+  const formula = "器械高 I.H. ＝ 地盤高 G.H. ＋ 後視 B.S.　／　地盤高 G.H. ＝ 器械高 I.H. － 前視・中間視　（単位：m）";
+  for (let p = 0; p < chunks.length; p++) {
+    const { cv, ctx } = newPage();
+    pdfHead(ctx, s, L, "水準測量野帳（器高式）", M, W);
+    let y = TOP;
+    ctx.fillStyle = "#E8EDEA"; ctx.fillRect(M, y, W - 2 * M, TH);
+    ctx.fillStyle = "#000"; ctx.font = "700 18px " + SANS; ctx.textAlign = "center";
+    cols.forEach(cl => ctx.fillText(fitText(ctx, cl.t, cl.px - 8), cl.x + cl.px / 2, y + TH / 2));
+    const y0 = y; y += TH;
+    chunks[p].forEach(r => {
+      if (r.kind === "g") {
+        ctx.fillStyle = "#DCE5E0"; ctx.fillRect(M, y, W - 2 * M, RH);
+        ctx.fillStyle = "#000"; ctx.font = "700 19px " + SANS; ctx.textAlign = "left";
+        ctx.fillText("器械点 " + r.no + "　　器械高 I.H. ＝ " + f3(r.ih) + " m", M + 12, y + RH / 2);
+      } else {
+        if (r.tp) { ctx.fillStyle = "#F6EDEC"; ctx.fillRect(M, y, W - 2 * M, RH); }
+        ctx.fillStyle = "#000";
+        cols.forEach(cl => {
+          let v = r[cl.k];
+          if (cl.k === "ih" || cl.k === "gh") v = v == null ? "" : v.toFixed(3);
+          if (cl.al === "l") { ctx.font = (cl.k === "name" ? "700 " : "400 ") + "20px " + SANS; ctx.textAlign = "left"; ctx.fillText(fitText(ctx, v, cl.px - 16), cl.x + 8, y + RH / 2); }
+          else { ctx.font = "500 20px " + MONO; ctx.textAlign = "right"; ctx.fillText(fitText(ctx, v, cl.px - 16), cl.x + cl.px - 8, y + RH / 2); }
+        });
+      }
+      ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(M, y + RH); ctx.lineTo(W - M, y + RH); ctx.stroke();
+      if (r.kind !== "g") { cols.slice(1).forEach(cl => { ctx.beginPath(); ctx.moveTo(cl.x, y); ctx.lineTo(cl.x, y + RH); ctx.stroke(); }); }
+      y += RH;
+    });
+    ctx.lineWidth = 1.6; ctx.strokeRect(M, y0, W - 2 * M, y - y0);
+    ctx.lineWidth = 1; ctx.beginPath(); cols.slice(1).forEach(cl => { ctx.moveTo(cl.x, y0); ctx.lineTo(cl.x, y0 + TH); }); ctx.moveTo(M, y0 + TH); ctx.lineTo(W - M, y0 + TH); ctx.stroke();
+    pdfFoot(ctx, formula, p + 1, total, M, W, H);
+    pages.push(await toJpeg(cv));
+  }
+  if (hasProf) {
+    const { cv, ctx } = newPage();
+    pdfHead(ctx, s, L, "水準測量 縦断面図", M, W);
+    const fw = W - 2 * M, fh = 720;
+    try { const img = await svgImage(profileSVG(pts, fw, fh, 2.4)); ctx.drawImage(img, M, TOP, fw, fh); }
+    catch (e) { ctx.font = "400 22px " + SANS; ctx.fillStyle = "#B3271E"; ctx.textAlign = "left"; ctx.fillText("この端末では断面図を描けませんでした。", M, TOP + 40); }
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 1.2; ctx.strokeRect(M, TOP, fw, fh);
+    let y = TOP + fh + 40;
+    ctx.fillStyle = "#000"; ctx.textAlign = "left"; ctx.font = "700 22px " + SANS; ctx.fillText("各点の標高", M, y); y += 30;
+    const colW = (W - 2 * M) / 3, maxRows = Math.floor((H - M - FOOT - y) / 34);
+    ctx.font = "400 19px " + SANS;
+    pts.slice(0, maxRows * 3).forEach((pt, i) => {
+      const cx = M + Math.floor(i / maxRows) * colW, cy = y + (i % maxRows) * 34 + 17;
+      ctx.fillStyle = pt.tp ? "#B3271E" : "#000"; ctx.textAlign = "left"; ctx.font = "700 19px " + SANS; ctx.fillText(fitText(ctx, pt.n, colW * 0.4), cx, cy);
+      ctx.font = "500 18px " + MONO; ctx.fillStyle = "#555"; ctx.textAlign = "right"; ctx.fillText(pt.d + "m", cx + colW * 0.62, cy);
+      ctx.fillStyle = pt.tp ? "#B3271E" : "#000"; ctx.font = "600 19px " + MONO; ctx.fillText(pt.gh.toFixed(3), cx + colW - 20, cy);
+    });
+    if (pts.length > maxRows * 3) { ctx.fillStyle = "#555"; ctx.textAlign = "left"; ctx.font = "400 17px " + SANS; ctx.fillText("ほか " + (pts.length - maxRows * 3) + " 点（野帳の表を参照）", M, H - M - FOOT + 20); }
+    pdfFoot(ctx, "横軸は追加距離（起点からの距離）。赤は盛り替え点。", total, total, M, W, H);
+    pages.push(await toJpeg(cv));
+  }
+  return makePdf(pages);
+}
+
+/* ---------- バックアップと読み込み ---------- */
+function siteBackup(s) { return new Blob([JSON.stringify({ app: "sokuryo-kanri", kind: "site", schema: 1, ver: APP.ver, exported: new Date().toISOString(), site: s }, null, 1)], { type: "application/json" }); }
+function allBackup() { return new Blob([JSON.stringify({ app: "sokuryo-kanri", kind: "all", schema: 1, ver: APP.ver, exported: new Date().toISOString(), sites: DB.sites }, null, 1)], { type: "application/json" }); }
+async function doExport(kind) {
+  const s = site(); if (!s) return;
+  S.sheet = null; render(true);
+  const base = safeName(s.name);
+  try {
+    if (kind === "pdf") {
+      busy(true, "PDFを作成中…");
+      let blob; try { blob = await levelPdf(s); } finally { busy(false); }
+      await shareFile(blob, base + "_水準野帳_" + ymd() + ".pdf");
+    } else if (kind === "csv") {
+      await shareFile(levelCSV(s), base + "_水準野帳_" + ymd() + ".csv");
+    } else if (kind === "json") {
+      await backupSite(s);
+    }
+  } catch (e) { busy(false); toast("出力できませんでした：" + (e && e.message ? e.message : "不明なエラー")); }
+}
+async function backupSite(s) {
+  await shareFile(siteBackup(s), safeName(s.name) + "_バックアップ_" + ymd() + ".json", () => { s.lastBackup = Date.now(); save(); render(true); });
+}
+async function backupAll() {
+  if (!DB.sites.length) return;
+  await shareFile(allBackup(), "測量管理_全現場_バックアップ_" + ymd() + ".json", () => { const t = Date.now(); DB.lastBackup = t; DB.sites.forEach(s => s.lastBackup = t); save(); render(true); });
+}
+async function restoreFile(file) {
+  let d;
+  try { d = JSON.parse(await file.text()); } catch (e) { toast("このファイルは読み込めません（JSONではありません）"); return; }
+  if (!d || d.app !== "sokuryo-kanri") { toast("このアプリのバックアップではありません"); return; }
+  const incoming = d.kind === "site" && d.site ? [normSite(d.site)] : (Array.isArray(d.sites) ? d.sites.map(normSite) : []);
+  if (!incoming.length) { toast("読み込める現場がありません"); return; }
+  const names = incoming.slice(0, 5).map(s => esc(s.name)).join("、") + (incoming.length > 5 ? " ほか" : "");
+  const dup = incoming.filter(s => DB.sites.some(x => x.id === s.id));
+  const buttons = [{ label: "読み込む", value: "add", kind: "pri" }, { label: "やめる", value: null }];
+  if (dup.length) buttons.splice(1, 0, { label: "同じ現場を上書き", value: "over", kind: "" });
+  const r = await dialog({
+    title: incoming.length + " 件の現場を読み込みます", body: names + (dup.length ? "<br><br>このうち " + dup.length + " 件は、すでにある現場と同じです。「読み込む」は別の現場として追加、「同じ現場を上書き」は今の内容を置き換えます。" : ""),
+    buttons
+  });
+  if (!r.btn) return;
+  incoming.forEach(s => {
+    const i = DB.sites.findIndex(x => x.id === s.id);
+    if (i >= 0 && r.btn === "over") DB.sites[i] = s;
+    else if (i >= 0) { s.id = uid(); s.name += "（読込）"; DB.sites.push(s); }
+    else DB.sites.push(s);
+  });
+  writeNow(); askPersist(); S.home = "list"; render();
+  toast(incoming.length + " 件の現場を読み込みました");
+}
+
+/* ---------- 現場の操作 ---------- */
+async function createSite() {
+  const r = await dialog({ title: "新しい現場", input: { value: "", ph: "現場名（例：A地区造成）" }, buttons: [{ label: "作る", value: "ok", kind: "pri" }, { label: "やめる", value: null }] });
+  if (r.btn !== "ok") return;
+  if (!r.value) { toast("現場名を入れてください"); return; }
+  const s = newSite(r.value); DB.sites.push(s); writeNow(); askPersist();
+  openSite(s.id);
+}
+function openSite(id) {
+  S.view = "site"; S.siteId = id; S.sheet = null; S.tab = "level";
+  try { history.pushState({ v: "site" }, ""); } catch (e) {}
+  render();
+}
+function showHome() { flush(); S.view = "home"; S.home = "list"; S.sheet = null; render(); }
+function goHome() {
+  if (history.state && history.state.v === "site") { try { history.back(); return; } catch (e) {} }
+  showHome();
+}
+window.addEventListener("popstate", () => { if (S.view === "site") showHome(); else if (S.sheet) { S.sheet = null; render(true); } });
+async function siteMenu(act, id) {
+  const s = DB.sites.find(x => x.id === id); if (!s) return;
+  S.sheet = null; render(true);
+  if (act === "open") openSite(id);
+  else if (act === "rename") {
+    const r = await dialog({ title: "名前を変える", input: { value: s.name }, buttons: [{ label: "変える", value: "ok", kind: "pri" }, { label: "やめる", value: null }] });
+    if (r.btn === "ok" && r.value) { s.name = r.value; touch(s); render(true); }
+  } else if (act === "copy") {
+    const c = normSite(JSON.parse(JSON.stringify(s))); c.id = uid(); c.name = s.name + " の複製"; c.created = c.updated = Date.now(); c.lastBackup = null;
+    c.level.rows.forEach(rw => rw.id = uid());
+    DB.sites.push(c); writeNow(); render(true); toast("複製しました");
+  } else if (act === "backup") backupSite(s);
+  else if (act === "delete") {
+    const r = await dialog({ title: "現場を削除しますか？", body: "「" + esc(s.name) + "」のデータをすべて消します。元に戻せません。<br>必要なら先にバックアップしてください。", buttons: [{ label: "削除する", value: "del", kind: "dan" }, { label: "やめる", value: null }] });
+    if (r.btn === "del") { DB.sites = DB.sites.filter(x => x.id !== id); writeNow(); render(true); toast("削除しました"); }
+  }
+}
+
+/* ---------- 水準の操作 ---------- */
+function newRow(type, name) { return { id: uid(), type, name: name || "", is: "", fs: "", bs: "", d: "", note: "" }; }
+function nextName(L, type, before) {
+  const rows = before == null ? L.rows : L.rows.slice(0, before);
+  if (type === "TP") return "TP-" + (rows.filter(r => r.type === "TP").length + 1);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (rows[i].type === "TP") continue;
+    const m = /^(.*?)(\d+)$/.exec(rows[i].name || "");
+    if (m) return m[1] + (Number(m[2]) + 1);
+    return "";
+  }
+  return "No.0";
+}
+function focusRow(id) {
+  const box = document.querySelector('[data-rowbox="' + id + '"]'); if (!box) return;
+  box.scrollIntoView({ block: "center" });
+  const i = box.querySelector(".f__in.num"); if (i) i.focus({ preventScroll: true });
+}
+function setPath(obj, path, v) { const k = path.split("."); let o = obj; for (let i = 0; i < k.length - 1; i++) o = o[k[i]]; o[k[k.length - 1]] = v; }
+
+/* ---------- イベント ---------- */
+document.addEventListener("input", e => {
+  const el = e.target, s = site();
+  if (!s || S.view !== "site") return;
+  const L = s.level;
+  if (el.dataset.row) { const r = L.rows.find(x => x.id === el.dataset.row); if (r) r[el.dataset.k] = el.value; }
+  else if (el.dataset.f) setPath(L, el.dataset.f, el.value);
+  else return;
+  validate(el); touch(s); refreshLevel();
+});
+document.addEventListener("change", e => {
+  const el = e.target, s = site();
+  if (el.dataset.opt && s) { s.level.opts[el.dataset.opt] = el.checked; touch(s); render(true); }
+});
+document.addEventListener("keydown", e => {
+  const el = e.target;
+  if (e.key !== "Enter" || !el.classList || !el.classList.contains("f__in") || el.closest(".dlg")) return;
+  const all = Array.from(document.querySelectorAll("#scroll .f__in, #scroll .row__nm")).filter(x => x.offsetParent !== null);
+  const i = all.indexOf(el);
+  if (i >= 0 && all[i + 1]) { e.preventDefault(); all[i + 1].focus(); }
+});
+document.addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t || t.closest(".dlg")) return;
+  const d = t.dataset, s = site();
+  if (d.tab) { S.tab = d.tab; render(); return; }
+  if (d.sub) { S[subDef().key] = d.sub; render(); return; }
+  if (d.goto) { const g = document.getElementById(d.goto); if (g) g.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
+  if (d.open) { openSite(d.open); return; }
+  if (d.sitemenu) { S.sheet = { kind: "site", id: d.sitemenu }; render(true); return; }
+  if (d.smenu) { siteMenu(d.smenu, S.sheet && S.sheet.id); return; }
+  if (d.export) { doExport(d.export); return; }
+  if (d.neg) { const i = document.getElementById(d.neg); if (i) { const v = i.value.trim(); i.value = v.startsWith("-") ? v.slice(1) : "-" + v; i.dispatchEvent(new Event("input", { bubbles: true })); } return; }
+  if (s && S.view === "site") {
+    const L = s.level;
+    if (d.type) { const r = L.rows.find(x => x.id === d.type); if (r && r.type !== d.v) { r.type = d.v; if (d.v === "TP" && !/^TP/i.test(r.name)) { /* 点名はそのまま */ } touch(s); render(true); } return; }
+    if (d.addrow) { const r = newRow(d.addrow, nextName(L, d.addrow)); L.rows.push(r); touch(s); render(true); focusRow(r.id); return; }
+    if (d.ins) { const i = L.rows.findIndex(x => x.id === d.ins); const r = newRow("IS", nextName(L, "IS", i + 1)); L.rows.splice(i + 1, 0, r); touch(s); render(true); focusRow(r.id); return; }
+    if (d.delrow) {
+      const r = L.rows.find(x => x.id === d.delrow); if (!r) return;
+      dialog({ title: "この行を消しますか？", body: esc(r.name || "（点名なし）") + (r.type === "TP" ? "（盛替）" : "（中間視）"), buttons: [{ label: "消す", value: "del", kind: "dan" }, { label: "やめる", value: null }] })
+        .then(x => { if (x.btn === "del") { L.rows = L.rows.filter(y => y.id !== r.id); touch(s); render(true); } });
+      return;
+    }
+  }
+  switch (d.act) {
+    case "newsite": createSite(); break;
+    case "home": goHome(); break;
+    case "out": S.sheet = { kind: "out" }; render(true); break;
+    case "closesheet": S.sheet = null; render(true); break;
+    case "backupall": backupAll(); break;
+    case "restore": $("#fileIn").click(); break;
+  }
+});
+$("#scrim").addEventListener("click", () => { S.sheet = null; render(true); });
+$("#fileIn").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) restoreFile(f); });
+
+/* ---------- オフライン対応（サービスワーカー）と更新のお知らせ ---------- */
+function setupSW() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("sw.js").then(reg => {
+    const ask = w => {
+      dialog({ title: "新しい版があります", body: "更新すると最新の版になります。入力中のデータは消えません。", buttons: [{ label: "更新する", value: "go", kind: "pri" }, { label: "あとで", value: null }] })
+        .then(r => { if (r.btn === "go") { flush(); w.postMessage("SKIP_WAITING"); } });
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing; if (!w) return;
+      w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) ask(w); });
+    });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloaded) return; reloaded = true; location.reload(); });
+}
+
+/* ---------- 起動 ---------- */
+load();
+const ui = loadUI();
+if (ui && ui.siteId && DB.sites.some(s => s.id === ui.siteId)) {
+  S.view = "site"; S.siteId = ui.siteId;
+  try { history.replaceState({ v: "home" }, ""); history.pushState({ v: "site" }, ""); } catch (e) {}
+}
+render();
+setupSW();
