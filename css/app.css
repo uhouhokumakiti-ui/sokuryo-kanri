@@ -240,4 +240,83 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .m-tabs span.on{color:var(--yacho);box-shadow:inset 0 -2px 0 var(--yacho)}
 .m-gap{height:4px}
 
+
+/* ---------- 座標・杭打ち・トラバース・GPS ---------- */
+.ctx__chip--g{background:var(--yacho-2)}
+.ctx__chip--o{background:transparent;border:1px solid rgba(255,255,255,.4);font-family:var(--sans);font-size:11px}
+.ctx__txt{margin-left:auto;font-size:13px;font-weight:700;color:#fff}
+.seg--in{margin-bottom:10px}
+.f__hint{display:block;font-family:var(--mono);font-size:13px;color:var(--yacho);text-align:right;margin-top:2px;min-height:18px}
+.f__hint.is-err{color:var(--red);font-family:var(--sans);font-size:11px}
+.ro{min-height:46px;display:flex;align-items:center;justify-content:flex-end;padding:6px 9px;border:1px dashed var(--rule);border-radius:7px;background:#F4F6F4;font-family:var(--mono);font-size:17px;font-weight:600;color:var(--muted)}
+.row.is-grn{border-left:4px solid var(--yacho-2)}
+.row.is-tmp{border-left:4px solid #A86B00}
+.row__sub{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:-2px 0 8px}
+.row__sub b{color:var(--ink);font-weight:700}
+.row__out{flex-wrap:wrap}
+.row__out .val.sm{margin-left:0;font-size:17px}
+.row__out .ml{margin-left:auto}
+.row__foot{font-size:11.5px;color:var(--muted);text-align:right;margin-top:4px}
+.band--red{background:var(--red)}
+.band--red .band__lab{color:#F6D6D2}
+.band__txt{margin-left:auto;font-size:13px;font-weight:700}
+.chip[aria-pressed="true"]{background:var(--yacho);border-color:var(--yacho);color:#fff}
+.badge{display:inline-block;font-size:10.5px;font-weight:700;border-radius:4px;padding:0 6px;white-space:nowrap}
+.b-ref{background:#E7EFEA;color:var(--yacho)}
+.b-tgt{background:#F6E9E7;color:var(--red)}
+.b-trv{background:#EEF0F7;color:#384A86}
+.b-tmp{background:var(--amber-bg);color:var(--amber-ink)}
+.tbl td.c2{font-size:12px;line-height:1.35}
+.tbl .none{color:#B4BFB9}
+.tbl .cv,.cvtxt{color:#384A86;font-weight:700}
+.tbl .srcl{font-weight:400;font-size:10.5px;color:var(--muted)}
+.tbl--tap tbody tr{cursor:pointer}
+.tbl--tap tbody tr:active{background:#F3F6F4}
+.tbl tr.is-done td{color:var(--muted)}
+.tbl tr.is-done td.nm{text-decoration:line-through}
+.ang{font-size:16px;font-weight:600;color:var(--yacho)}
+.chk2{appearance:none;border:1px solid var(--rule);background:var(--field);color:var(--muted);font-size:13px;font-weight:700;min-width:52px;min-height:38px;border-radius:7px;cursor:pointer}
+.chk2[aria-pressed="true"]{background:var(--yacho);color:#fff;border-color:var(--yacho)}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.hist li{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--grid);border-radius:8px;font-size:13px}
+.hist li.is-cur{border-color:var(--yacho);background:#F2F7F4}
+.hist .no{font-family:var(--mono);font-weight:600;font-size:12px;color:#fff;background:var(--red);border-radius:4px;padding:0 6px}
+.hist .txt{flex:1;min-width:0}
+.hist .txt small{display:block;color:var(--muted);font-size:11px}
+.curtag{font-size:11px;font-weight:700;color:var(--yacho)}
+.rk{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 7px;white-space:nowrap;line-height:1.5}
+.rk-1{background:#DDF0E4;color:#17603C}
+.rk-2{background:#EAF3DA;color:#45701F}
+.rk-3{background:#FBEFCB;color:#7A5600}
+.rk-4{background:#FBDDC8;color:#9A3F06}
+.rk-5{background:#B3271E;color:#fff}
+.rk--big{font-size:15px;padding:4px 12px;border-radius:6px}
+.rkscale{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:10px}
+.rkscale div{text-align:center;font-size:10px;color:var(--muted);line-height:1.3}
+.rkscale .rk{display:block;margin-bottom:2px}
+.verdict{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:#F4F6F4;margin-bottom:10px}
+.verdict p{margin:0;font-size:13px;flex:1 1 160px}
+.judge{margin-top:10px;padding:9px 11px;border-radius:8px;border:1px solid var(--rule);font-size:13px;line-height:1.55}
+.judge b{display:block;font-size:12.5px;margin-bottom:2px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;align-items:baseline;margin:0}
+.kv dt{color:var(--muted);font-size:12px}
+.kv dd{margin:0;text-align:right;font-family:var(--mono);font-weight:600}
+.switch{display:flex;align-items:center;gap:10px;min-height:46px;font-size:14px;font-weight:700;cursor:pointer}
+.switch input{width:22px;height:22px;accent-color:var(--yacho)}
+.sheet .fields .f{min-width:120px}
+.pasteta{min-height:140px;font-family:var(--mono);font-size:14px;resize:vertical;margin-top:6px}
+.btn:disabled{opacity:.45;cursor:default}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* 平面直角座標（例 149123.456）が欄に収まるように */
+.f__pm .f__in.num{font-size:16px;padding:6px 7px}
+.f__pm .pm{width:36px}
+.m-row.grn{border-left-color:var(--yacho-2)}
+.m-row.tmp{border-left-color:#A86B00}
+.m-pill{display:inline-block;margin-top:2px;padding:0 4px;border-radius:2px;background:var(--red);color:#fff;font-size:6.5px;font-weight:700}
+.m-band.red{background:var(--red)}
+.m-chips{display:flex;gap:2px;flex-wrap:wrap;margin:3px 4px}
+.m-chips span{padding:0 4px;border-radius:6px;border:1px solid var(--rule);background:var(--field);color:var(--muted);font-size:6.5px}
+.m-chips span.on{background:var(--yacho);color:#fff;border-color:var(--yacho)}
+.m-rank{display:grid;grid-template-columns:repeat(5,1fr);gap:1.5px;margin-top:3px}
+.m-rank span{height:5px;border-radius:1px}

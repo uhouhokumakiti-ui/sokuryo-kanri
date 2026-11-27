@@ -6,7 +6,7 @@
 const APP = {
   name: "地質調査用測量管理アプリ",
   short: "測量管理",
-  ver: "0.1.0",               // 更新したら sw.js の VERSION も同じ値に
+  ver: "0.2.0",               // 更新したら sw.js の VERSION も同じ値に
   key: "sokuryo-kanri:v1",
   uiKey: "sokuryo-kanri:ui"
 };
@@ -42,23 +42,30 @@ const safeName = s => String(s || "").replace(/[\\/:*?"<>|]/g, "_").replace(/\s+
 let DB;
 function blankDB() { return { app: "sokuryo-kanri", schema: 1, sites: [], lastBackup: null }; }
 function newLevel() {
-  return { date: today(), observer: "", start: { name: "BM-1", gh: "", bs: "" }, rows: [], opts: { dist: true, note: true } };
+  return { date: today(), observer: "", start: { name: "BM-1", gh: "", bs: "" }, rows: [], opts: { dist: false, note: true } };
 }
 function newSite(name) {
   const t = Date.now();
-  return { id: uid(), name, created: t, updated: t, lastBackup: null, level: newLevel(), trav: null, stake: null, gps: null, points: [] };
+  return { id: uid(), name, created: t, updated: t, lastBackup: null, level: newLevel(), trav: newTrav(), stake: newStake(), gps: newGps(), points: [], conv: null };
 }
 function normLevel(L) {
   L = L && typeof L === "object" ? L : {};
   const d = newLevel(), s = L.start || {}, o = L.opts || {};
+  const rows = Array.isArray(L.rows) ? L.rows.filter(r => r && typeof r === "object").map(r => ({
+    id: str(r.id) || uid(), type: r.type === "TP" ? "TP" : "IS", name: str(r.name),
+    is: str(r.is), fs: str(r.fs), bs: str(r.bs), sd: str(r.sd), d: str(r.d), note: str(r.note)
+  })) : [];
+  /* 0.1.0 の「追加距離（累加）」を「区間距離（前の点から）」に置き換える。既知点を 0 m とみなす */
+  if (rows.some(r => r.d.trim()) && !rows.some(r => r.sd.trim())) {
+    let prev = 0;
+    rows.forEach(r => { const v = num(r.d); if (v != null) { r.sd = String(r3(v - prev)); prev = v; } });
+  }
+  rows.forEach(r => delete r.d);
   return {
     date: str(L.date, d.date), observer: str(L.observer),
     start: { name: str(s.name, "BM-1"), gh: str(s.gh), bs: str(s.bs) },
-    rows: Array.isArray(L.rows) ? L.rows.filter(r => r && typeof r === "object").map(r => ({
-      id: str(r.id) || uid(), type: r.type === "TP" ? "TP" : "IS", name: str(r.name),
-      is: str(r.is), fs: str(r.fs), bs: str(r.bs), d: str(r.d), note: str(r.note)
-    })) : [],
-    opts: { dist: o.dist !== false, note: o.note !== false }
+    rows,
+    opts: { dist: typeof o.dist === "boolean" ? o.dist : d.opts.dist, note: o.note !== false }
   };
 }
 function normSite(s) {
@@ -67,8 +74,8 @@ function normSite(s) {
     id: str(s.id) || uid(), name: str(s.name).trim() || "無題の現場",
     created: +s.created || Date.now(), updated: +s.updated || Date.now(), lastBackup: +s.lastBackup || null,
     level: normLevel(s.level),
-    trav: s.trav ?? null, stake: s.stake ?? null, gps: s.gps ?? null,
-    points: Array.isArray(s.points) ? s.points : []
+    trav: normTrav(s.trav), stake: normStake(s.stake), gps: normGps(s.gps),
+    points: normPoints(s.points), conv: normConv(s.conv)
   };
 }
 function load() {
@@ -93,12 +100,12 @@ function askPersist() {
 }
 
 /* ---------- 画面の状態 ---------- */
-const S = { view: "home", home: "list", siteId: null, tab: "level", levelView: "book", sheet: null };
+const S = { view: "home", home: "list", siteId: null, tab: "level", levelView: "book", travView: "obs", stakeView: "list", ptFilter: "all", sheet: null };
 function saveUI() {
-  try { localStorage.setItem(APP.uiKey, JSON.stringify({ siteId: S.view === "site" ? S.siteId : null, tab: S.tab, levelView: S.levelView })); } catch (e) {}
+  try { localStorage.setItem(APP.uiKey, JSON.stringify({ siteId: S.view === "site" ? S.siteId : null, tab: S.tab, levelView: S.levelView, travView: S.travView, stakeView: S.stakeView })); } catch (e) {}
 }
 function loadUI() {
-  try { const u = JSON.parse(localStorage.getItem(APP.uiKey) || "null"); if (u) { if (u.tab) S.tab = u.tab; if (u.levelView) S.levelView = u.levelView; return u; } } catch (e) {}
+  try { const u = JSON.parse(localStorage.getItem(APP.uiKey) || "null"); if (u) { ["tab", "levelView", "travView", "stakeView"].forEach(k => { if (typeof u[k] === "string") S[k] = u[k]; }); return u; } } catch (e) {}
   return null;
 }
 const site = () => DB.sites.find(s => s.id === S.siteId) || null;
@@ -127,25 +134,35 @@ function levCalc(L) {
   for (const b of bands) if (b.ih != null) cur = b;
   return { rows, bands, cur, g0 };
 }
-function profilePts(L) {
-  const c = levCalc(L);
-  return L.rows.map((r, i) => ({ n: r.name || "—", d: num(r.d), gh: c.rows[i].gh, tp: r.type === "TP" }))
-    .filter(p => p.d != null && p.gh != null).sort((a, b) => a.d - b.d);
+/* 区間距離を足し上げた距離（既知点＝0 m）。どこかで区間距離が抜けると、その先は求めない */
+function chainages(L) {
+  let cum = 0, ok = true;
+  return L.rows.map(r => { const sd = num(r.sd); if (sd == null) ok = false; else if (ok) cum = r3(cum + sd); return ok ? cum : null; });
+}
+/* 断面図に描く点：既知点＋地盤高の出た点。全点に区間距離があれば実距離、なければ観測順に等間隔 */
+function profileData(L) {
+  const c = levCalc(L), ch = chainages(L), pts = [];
+  if (c.g0 != null) pts.push({ n: L.start.name || "既知点", gh: c.g0, kind: "bm", ch: 0 });
+  L.rows.forEach((r, i) => { if (c.rows[i].gh != null) pts.push({ n: r.name || "—", gh: c.rows[i].gh, kind: r.type === "TP" ? "tp" : "is", ch: ch[i] }); });
+  const dist = L.opts.dist && pts.length >= 2 && pts.every(p => p.ch != null);
+  const partial = L.opts.dist && !dist && L.rows.some(r => r.sd.trim());
+  pts.forEach((p, i) => p.x = dist ? p.ch : i);
+  return { pts, dist, partial };
 }
 /* 野帳の表（画面のPDF・CSV共通） */
 function bookRows(L, c) {
-  const out = [];
+  const out = [], ch = chainages(L);
   out.push({ kind: "g", no: c.bands[0].no, ih: c.bands[0].ih });
-  out.push({ kind: "r", name: L.start.name, d: "", bs: fin(L.start.bs), is: "", fs: "", ih: c.bands[0].ih, gh: c.g0, note: "既知点", tp: false, no: 1 });
+  out.push({ kind: "r", name: L.start.name, d: "", ch: 0, bs: fin(L.start.bs), is: "", fs: "", ih: c.bands[0].ih, gh: c.g0, note: "既知点", tp: false, no: 1 });
   let bi = 0;
   L.rows.forEach((r, i) => {
     const g = c.rows[i].gh;
     if (r.type === "IS") {
-      out.push({ kind: "r", name: r.name, d: r.d.trim(), bs: "", is: fin(r.is), fs: "", ih: null, gh: g, note: r.note, tp: false, no: c.bands[bi].no });
+      out.push({ kind: "r", name: r.name, d: r.sd.trim(), ch: ch[i], bs: "", is: fin(r.is), fs: "", ih: null, gh: g, note: r.note, tp: false, no: c.bands[bi].no });
     } else {
       bi++;
       const nb = c.bands[bi];
-      out.push({ kind: "r", name: r.name, d: r.d.trim(), bs: fin(r.bs), is: "", fs: fin(r.fs), ih: nb.ih, gh: g, note: r.note, tp: true, no: c.bands[bi - 1].no });
+      out.push({ kind: "r", name: r.name, d: r.sd.trim(), ch: ch[i], bs: fin(r.bs), is: "", fs: fin(r.fs), ih: nb.ih, gh: g, note: r.note, tp: true, no: c.bands[bi - 1].no });
       if (i < L.rows.length - 1) out.push({ kind: "g", no: nb.no, ih: nb.ih });
     }
   });
@@ -153,19 +170,24 @@ function bookRows(L, c) {
 }
 
 /* ---------- 縦断面図（SVG。画面とPDFで共通） ---------- */
-function profileSVG(pts, W, H, k) {
-  const dMin = pts[0].d, dMax = pts[pts.length - 1].d;
-  const span = (dMax - dMin) || 1;
-  const minGap = pts.reduce((m, p, i) => i ? Math.min(m, (p.d - pts[i - 1].d) / span * (W - 70 * k)) : m, Infinity);
-  const rot = minGap < 44 * k;
-  const L = 48 * k, R = 16 * k, T = (rot ? 52 : 34) * k, B = (rot ? 78 : 44) * k;
+function profileSVG(pd, W, H, k) {
+  const pts = pd.pts, dist = pd.dist;
+  const xMin = pts[0].x, xMax = pts[pts.length - 1].x;
+  const span = (xMax - xMin) || 1;
+  const L = 48 * k, R = 16 * k, P = 20 * k;
+  const inner = W - L - R - 2 * P;
+  /* 同じ位置の点（距離 0 など）はまとめて名前を並べる */
+  const groups = [];
+  pts.forEach(p => { const g0 = groups[groups.length - 1]; if (g0 && Math.abs(g0[0].x - p.x) < 1e-6) g0.push(p); else groups.push([p]); });
+  const minGap = groups.reduce((m, g, i) => i ? Math.min(m, (g[0].x - groups[i - 1][0].x) / span * inner) : m, Infinity);
+  const rot = minGap < 36 * k;
+  const T = (rot ? 54 : 34) * k, B = (rot ? (dist ? 86 : 64) : (dist ? 44 : 30)) * k;
   let hMin = Math.min(...pts.map(p => p.gh)), hMax = Math.max(...pts.map(p => p.gh));
   const rng = hMax - hMin;
   const step = rng > 20 ? 5 : rng > 8 ? 2 : rng > 4 ? 1 : rng > 1.5 ? 0.5 : 0.2;
   hMin = Math.floor(hMin / step) * step - step; hMax = Math.ceil(hMax / step) * step + step;
-  const sx = d => L + (d - dMin) / span * (W - L - R);
+  const sx = x => L + P + (x - xMin) / span * inner;
   const sy = h => T + (hMax - h) / (hMax - hMin) * (H - T - B);
-  const ex = Math.max(1, Math.round(((H - T - B) / (hMax - hMin)) / ((W - L - R) / span)));
   const fs = v => (v * k).toFixed(1);
   let g = '<svg xmlns="http://www.w3.org/2000/svg" class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="' + SANS_SVG + '" role="img" aria-label="水準の縦断面図">';
   g += '<rect width="' + W + '" height="' + H + '" fill="#ffffff"/>';
@@ -175,24 +197,46 @@ function profileSVG(pts, W, H, k) {
     g += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#E4EBE6" stroke-width="' + k + '"/>';
     g += '<text x="' + (L - 5 * k) + '" y="' + (y + 3.5 * k) + '" text-anchor="end" font-size="' + fs(9.5) + '" fill="#55665E" font-family="' + MONO_SVG + '">' + h.toFixed(dec) + '</text>';
   }
-  const line = pts.map(p => sx(p.d) + "," + sy(p.gh)).join(" ");
-  g += '<polygon points="' + sx(dMin) + ',' + (H - B) + ' ' + line + ' ' + sx(dMax) + ',' + (H - B) + '" fill="#E9F1EC"/>';
+  const line = pts.map(p => sx(p.x) + "," + sy(p.gh)).join(" ");
+  g += '<polygon points="' + sx(xMin) + ',' + (H - B) + ' ' + line + ' ' + sx(xMax) + ',' + (H - B) + '" fill="#E9F1EC"/>';
   g += '<polyline points="' + line + '" fill="none" stroke="#1D4636" stroke-width="' + (2 * k) + '"/>';
   g += '<line x1="' + L + '" y1="' + (H - B) + '" x2="' + (W - R) + '" y2="' + (H - B) + '" stroke="#55665E" stroke-width="' + k + '"/>';
-  pts.forEach(p => {
-    const x = sx(p.d), y = sy(p.gh), col = p.tp ? "#B3271E" : "#1D4636";
-    g += '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-width="' + (0.8 * k) + '" stroke-dasharray="' + (2 * k) + ' ' + (2 * k) + '"/>';
-    g += '<circle cx="' + x + '" cy="' + y + '" r="' + (3.6 * k) + '" fill="' + col + '"/>';
+  const colOf = p => p.kind === "tp" ? "#B3271E" : p.kind === "bm" ? "#10201A" : "#1D4636";
+  groups.forEach((gr, gi) => {
+    const x = sx(gr[0].x), n = gr.length;
+    /* 同じ位置に複数点あるとき：標高の文字は内側（右端の組だけ左側）に、重ならないよう縦にずらして並べる */
+    const left = gi === groups.length - 1 && groups.length > 1;
+    const ly = {};
+    if (n > 1) {
+      let last = -Infinity;
+      gr.map((p, j) => ({ j, y: sy(p.gh) + 3.5 * k })).sort((a, b) => a.y - b.y).forEach(o => { const y = Math.max(o.y, last + 12 * k); ly[o.j] = y; last = y; });
+    }
+    const names = gr.map(p => p.n).join("／"), sub = dist ? ' ' + gr[0].ch + 'm' : '';
+    gr.forEach((p, j) => {
+      const y = sy(p.gh), col = colOf(p);
+      g += '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (H - B) + '" stroke="' + col + '" stroke-width="' + (0.8 * k) + '" stroke-dasharray="' + (2 * k) + ' ' + (2 * k) + '"/>';
+      if (p.kind === "bm") g += '<rect x="' + (x - 4.2 * k) + '" y="' + (y - 4.2 * k) + '" width="' + (8.4 * k) + '" height="' + (8.4 * k) + '" fill="' + col + '"/>';
+      else g += '<circle cx="' + x + '" cy="' + y + '" r="' + (3.6 * k) + '" fill="' + col + '"/>';
+      const val = p.gh.toFixed(3);
+      if (rot) {
+        g += '<text transform="translate(' + (x + 3.5 * k + j * 11 * k) + ',' + (y - 8 * k) + ') rotate(-90)" font-size="' + fs(9.5) + '" font-weight="600" fill="' + col + '" font-family="' + MONO_SVG + '">' + val + '</text>';
+      } else if (n === 1) {
+        g += '<text x="' + x + '" y="' + (y - 9 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="600" fill="' + col + '" stroke="#ffffff" stroke-width="' + (3 * k) + '" paint-order="stroke" font-family="' + MONO_SVG + '">' + val + '</text>';
+      } else {
+        g += '<text x="' + (x + (left ? -8 : 8) * k) + '" y="' + ly[j] + '" text-anchor="' + (left ? "end" : "start") + '" font-size="' + fs(10) + '" font-weight="600" fill="' + col + '" stroke="#ffffff" stroke-width="' + (3 * k) + '" paint-order="stroke" font-family="' + MONO_SVG + '">' + val + '</text>';
+      }
+    });
     if (rot) {
-      g += '<text transform="translate(' + (x + 3.5 * k) + ',' + (y - 7 * k) + ') rotate(-90)" font-size="' + fs(9.5) + '" font-weight="600" fill="' + col + '" font-family="' + MONO_SVG + '">' + p.gh.toFixed(3) + '</text>';
-      g += '<text transform="translate(' + (x + 3.5 * k) + ',' + (H - B + 6 * k) + ') rotate(-90)" text-anchor="end" font-size="' + fs(9.5) + '" font-weight="700" fill="#10201A">' + esc(p.n) + ' ' + p.d + 'm</text>';
+      g += '<text transform="translate(' + (x + 3.5 * k) + ',' + (H - B + 6 * k) + ') rotate(-90)" text-anchor="end" font-size="' + fs(9.5) + '" font-weight="700" fill="#10201A">' + esc(names) + sub + '</text>';
     } else {
-      g += '<text x="' + x + '" y="' + (y - 8 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="600" fill="' + col + '" stroke="#ffffff" stroke-width="' + (3 * k) + '" paint-order="stroke" font-family="' + MONO_SVG + '">' + p.gh.toFixed(3) + '</text>';
-      g += '<text x="' + x + '" y="' + (H - B + 13 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="700" fill="#10201A">' + esc(p.n) + '</text>';
-      g += '<text x="' + x + '" y="' + (H - B + 25 * k) + '" text-anchor="middle" font-size="' + fs(9) + '" fill="#55665E" font-family="' + MONO_SVG + '">' + p.d + 'm</text>';
+      g += '<text x="' + x + '" y="' + (H - B + 13 * k) + '" text-anchor="middle" font-size="' + fs(10) + '" font-weight="700" fill="#10201A">' + esc(names) + '</text>';
+      if (dist) g += '<text x="' + x + '" y="' + (H - B + 25 * k) + '" text-anchor="middle" font-size="' + fs(9) + '" fill="#55665E" font-family="' + MONO_SVG + '">' + gr[0].ch + 'm</text>';
     }
   });
-  g += '<text x="' + L + '" y="' + (14 * k) + '" font-size="' + fs(10) + '" fill="#55665E">標高 (m)　縦の誇張 約×' + ex + '</text>';
+  let head = "標高 (m)　";
+  if (dist) head += "縦の誇張 約×" + Math.max(1, Math.round(((H - T - B) / (hMax - hMin)) / (inner / span)));
+  else head += "点は観測順に等間隔（距離は反映していません）";
+  g += '<text x="' + L + '" y="' + (14 * k) + '" font-size="' + fs(10) + '" fill="#55665E">' + head + '</text>';
   return g + '</svg>';
 }
 
@@ -204,10 +248,12 @@ const TABS = [
   { k: "gps", t: "GPS", i: '<circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.8"/>' },
   { k: "pts", t: "座標", i: '<path d="M5 6h14M5 12h14M5 18h14"/><circle cx="3" cy="6" r=".6"/><circle cx="3" cy="12" r=".6"/><circle cx="3" cy="18" r=".6"/>' }
 ];
-const READY = { level: true };
+const READY = { level: true, trav: true, stake: true, gps: true, pts: true };
 const SUBS = {
   home: { key: "home", opts: [["list", "現場一覧"], ["intro", "使うにあたって"], ["guide", "詳しい使い方"]] },
-  level: { key: "levelView", opts: [["book", "野帳"], ["prof", "断面図"]] }
+  level: { key: "levelView", opts: [["book", "野帳"], ["prof", "断面図"]] },
+  trav: { key: "travView", opts: [["obs", "観測"], ["fig", "配置図"]] },
+  stake: { key: "stakeView", opts: [["setup", "据え付け"], ["list", "杭打ち"]] }
 };
 function subDef() { return S.view === "home" ? SUBS.home : (SUBS[S.tab] || null); }
 
@@ -224,7 +270,7 @@ function renderHeader() {
   if (S.tab === "level") {
     const c = levCalc(s.level);
     ctx = '<div class="ctx"><span class="ctx__lab">現在の器械点</span><span class="ctx__chip" id="cNo">' + c.cur.no + '</span><span class="ctx__lab">器械高</span><span class="ctx__val" id="cIH">' + f3(c.cur.ih) + '</span><span class="ctx__unit">m</span></div>';
-  }
+  } else ctx = '<div class="ctx">' + geoCtx(s) + '</div>';
   bar.innerHTML = '<div class="bar__top"><button class="iconbtn" data-act="home" aria-label="現場一覧へ戻る">‹ 現場</button><div class="bar__title"><div class="bar__name">' + esc(s.name) + '</div><div class="bar__sub">' + TABS.find(t => t.k === S.tab).t + '</div></div><button class="iconbtn" data-act="out">出力</button></div>' + ctx;
 }
 function renderSub() {
@@ -254,7 +300,8 @@ function vHomeList() {
     const covered = DB.lastBackup && DB.lastBackup >= s.updated;
     return '<div class="site"><button class="site__main" data-open="' + s.id + '"><div class="site__nm">' + esc(s.name) + '</div>' +
       '<div class="site__meta">最終更新 ' + fmtStamp(s.updated) + '</div><div class="site__cnt">' +
-      '<span>水準 ' + (n ? n + " 行" : "未入力") + '</span>' + (changed && !covered ? '<span class="warn">バックアップ後に変更あり</span>' : '') +
+      '<span>水準 ' + (n ? n + " 行" : "未入力") + '</span>' + (s.trav.rows.length ? '<span>トラバース ' + s.trav.rows.length + ' 行</span>' : '') +
+      (s.stake.setups.length > 1 || s.stake.setups[0].ih ? '<span>杭打ち 据え付け ' + s.stake.setups.length + '</span>' : '') + (s.points.length ? '<span>座標 ' + s.points.length + ' 点</span>' : '') + (changed && !covered ? '<span class="warn">バックアップ後に変更あり</span>' : '') +
       '</div></button><button class="site__more" data-sitemenu="' + s.id + '" aria-label="' + esc(s.name) + 'の操作">⋯</button></div>';
   }).join("");
   return h;
@@ -271,7 +318,7 @@ function vLevelBook(L) {
   let h = '<section class="card"><div class="card__hd"><b>観測情報</b><span>PDFの見出しに載ります</span></div><div class="fields">' +
     '<div class="f"><label class="f__lab" for="lvDate">観測日</label><input class="f__in" type="date" id="lvDate" data-f="date" value="' + esc(L.date) + '"></div>' +
     '<div class="f f--wide"><label class="f__lab" for="lvObs">観測者</label><input class="f__in" id="lvObs" data-f="observer" placeholder="氏名" autocomplete="name" value="' + esc(L.observer) + '"></div></div>' +
-    '<div class="opts"><label class="chk"><input type="checkbox" data-opt="dist"' + (L.opts.dist ? " checked" : "") + '>追加距離を入れる</label><label class="chk"><input type="checkbox" data-opt="note"' + (L.opts.note ? " checked" : "") + '>備考を入れる</label></div></section>';
+    '<div class="opts"><label class="chk"><input type="checkbox" data-opt="dist"' + (L.opts.dist ? " checked" : "") + '>区間距離を入れる</label><label class="chk"><input type="checkbox" data-opt="note"' + (L.opts.note ? " checked" : "") + '>備考を入れる</label></div></section>';
   h += '<section class="card"><div class="card__hd"><b>既知点</b><span>出発点の標高と後視</span></div><div class="fields">' +
     '<div class="f f--wide"><label class="f__lab" for="lvSN">点名</label><input class="f__in" id="lvSN" data-f="start.name" placeholder="BM-1" value="' + esc(L.start.name) + '"></div>' +
     '<div class="f"><label class="f__lab" for="lvGH">既知標高 (m)</label><div class="f__pm">' + numIn("lvGH", 'data-f="start.gh"', L.start.gh) + '<button class="pm" data-neg="lvGH" aria-label="プラスとマイナスを切り替える">±</button></div></div>' +
@@ -288,7 +335,7 @@ function vLevelBook(L) {
       '<button class="rowbtn rowbtn--del" data-delrow="' + r.id + '" aria-label="この行を消す">✕</button></div><div class="fields">';
     if (tp) h += fieldBox("前視 F.S. (m)", "fs_" + r.id, 'data-row="' + r.id + '" data-k="fs"', r.fs, "f--fs") + fieldBox("後視 B.S. (m)", "bs_" + r.id, 'data-row="' + r.id + '" data-k="bs"', r.bs, "f--bs");
     else h += fieldBox("中間視 I.S. (m)", "is_" + r.id, 'data-row="' + r.id + '" data-k="is"', r.is);
-    if (L.opts.dist) h += fieldBox("追加距離 (m)", "d_" + r.id, 'data-row="' + r.id + '" data-k="d"', r.d, "", "—");
+    if (L.opts.dist) h += fieldBox("区間距離 (m)", "sd_" + r.id, 'data-row="' + r.id + '" data-k="sd"', r.sd, "", "前の点から");
     if (L.opts.note) h += '<div class="f f--wide"><label class="f__lab" for="nt_' + r.id + '">備考</label><input class="f__in" id="nt_' + r.id + '" data-row="' + r.id + '" data-k="note" placeholder="—" value="' + esc(r.note) + '"></div>';
     h += '</div><div class="row__out"><span class="lab">地盤高 G.H.</span><span class="val" data-gh="' + r.id + '">—</span><span class="lab">m</span></div></div>';
     if (tp) { bi++; h += band(bi); }
@@ -307,28 +354,18 @@ function refreshLevel() {
   const n = $("#cNo"), ih = $("#cIH"); if (n) n.textContent = c.cur.no; if (ih) ih.textContent = f3(c.cur.ih);
 }
 function vLevelProf(L) {
-  const pts = profilePts(L);
+  const pd = profileData(L), pts = pd.pts;
   if (pts.length < 2) {
-    return '<section class="card"><div class="empty"><b>断面図はまだ描けません</b>追加距離と地盤高がそろった点が 2 点以上になると表示します。<br>野帳の「追加距離を入れる」をオンにして、各点の起点からの距離を入れてください。</div></section>';
+    return '<section class="card"><div class="empty"><b>断面図はまだ描けません</b>既知標高・後視と、地盤高が出た点が 1 点以上になると表示します。</div></section>';
   }
-  return '<section class="card"><div class="card__hd"><b>縦断面図</b><span>各点の標高つき</span></div><div class="figwrap">' + profileSVG(pts, 360, 250, 1) + '</div>' +
-    '<div class="legend"><span><i style="background:#1D4636"></i>中間視の点</span><span><i style="background:#B3271E"></i>盛り替え点</span></div></section>' +
-    '<section class="card"><div class="card__hd"><b>各点の標高</b></div><div class="figwrap"><table class="tbl"><thead><tr><th>測点</th><th class="n">追加距離 (m)</th><th class="n">地盤高 (m)</th></tr></thead><tbody>' +
-    pts.map(p => '<tr' + (p.tp ? ' class="is-tp"' : '') + '><td class="nm">' + esc(p.n) + '</td><td class="n">' + p.d + '</td><td class="n">' + p.gh.toFixed(3) + '</td></tr>').join("") + '</tbody></table></div></section>' +
-    '<p class="note">横軸は「追加距離」（起点からの距離）。追加距離を入れていない点は断面図に出しません。観測記録PDFにもこの図が入ります。</p>';
-}
-
-/* ---------- 画面：準備中の機能 ---------- */
-const PLAN = {
-  trav: { t: "トラバース", when: "杭打ちのあとに追加", items: ["開放トラバース。行ごとに「放射／移器」を選ぶ", "出発は座標リストの点から、または仮の座標で組む", "角度は「304.0150」の形で1欄に入力", "観測／配置図の切り替え。求めた点は座標リストへ"] },
-  stake: { t: "杭打ち（逆トラ）", when: "次に追加", items: ["「据え付け／杭打ち」の切り替え", "目標点ごとに後視 0° の右回り水平角と距離", "仮杭を観測して「ここへ盛り替え」", "盛り替えの履歴と配置図"] },
-  gps: { t: "GPS（座標の合わせ込み）", when: "トラバースのあとに追加", items: ["座標リストから基準点を選び、GPSの座標を打ち込む", "ずれを5段階で判定（良好〜10mm／許容〜20mm／精度注意〜100mm／要確認〜1m／危険）", "3点以上なら縮尺補正で合うかも判定", "SIMAで共有（いつものSIMAファイルの形式に合わせる）"] },
-  pts: { t: "座標", when: "杭打ちと一緒に追加", items: ["1つの点にローカル座標と正規座標を並べて持つ", "トラバース・仮杭の点も自動で入る", "ローカルだけの点をまとめて正規に変換", "Excelからの貼り付け、CSV・SIMAの読み込み"] }
-};
-function vSoon(k) {
-  const p = PLAN[k];
-  return '<section class="card soon"><div class="card__hd"><b>' + p.t + '</b><span class="sp when">' + p.when + '</span></div><ul>' + p.items.map(x => '<li>' + x + '</li>').join("") + '</ul>' +
-    '<p class="note">この機能は準備中です。モックで決めた形で順番に追加します。</p></section>';
+  let note = pd.dist ? "横軸は区間距離を足し上げた距離です（既知点が 0 m）。" : "点を観測順に等間隔で並べています。距離で描きたいときは、野帳の「区間距離を入れる」をオンにして、すべての点に前の点からの距離を入れてください。";
+  if (pd.partial) note = "区間距離が入っていない点があるので、等間隔で描いています。すべての点に入れると、実際の距離で描きます。";
+  return '<section class="card"><div class="card__hd"><b>縦断面図</b><span>各点の標高つき</span></div><div class="figwrap">' + profileSVG(pd, 360, 250, 1) + '</div>' +
+    '<div class="legend"><span><i style="background:#10201A;border-radius:0"></i>既知点</span><span><i style="background:#1D4636"></i>中間視の点</span><span><i style="background:#B3271E"></i>盛り替え点</span></div>' +
+    '<p class="note">' + note + '</p></section>' +
+    '<section class="card"><div class="card__hd"><b>各点の標高</b></div><div class="figwrap"><table class="tbl"><thead><tr><th>測点</th>' + (pd.dist ? '<th class="n">距離 (m)</th>' : '') + '<th class="n">地盤高 (m)</th></tr></thead><tbody>' +
+    pts.map(p => '<tr' + (p.kind === "tp" ? ' class="is-tp"' : '') + '><td class="nm">' + esc(p.n) + (p.kind === "bm" ? '（既知点）' : '') + '</td>' + (pd.dist ? '<td class="n">' + p.ch + '</td>' : '') + '<td class="n">' + p.gh.toFixed(3) + '</td></tr>').join("") + '</tbody></table></div></section>' +
+    '<p class="note">観測記録PDFにもこの図が入ります。</p>';
 }
 
 /* ---------- 画面：使うにあたって ---------- */
@@ -342,10 +379,10 @@ function vIntro() {
     '<p class="note" id="persistNote"></p></section>' +
     '<section class="card"><div class="card__hd"><b>このアプリでできること</b></div><ul class="ilist">' +
     '<li>水準測量（器高式）の野帳と縦断面図 <span class="kbd">使えます</span></li>' +
-    '<li>杭打ち（逆トラバース）の角度・距離と、仮杭への盛り替え <span class="kbd">次に追加</span></li>' +
-    '<li>開放トラバース（放射・移器）の座標計算と配置図 <span class="kbd">準備中</span></li>' +
-    '<li>図面の座標をGPSの座標に合わせて変換し、SIMAで渡す <span class="kbd">準備中</span></li>' +
-    '<li>現場ごとの座標リスト（ローカル座標と正規座標） <span class="kbd">準備中</span></li></ul>' +
+    '<li>杭打ち（逆トラバース）の角度・距離と、仮杭への盛り替え <span class="kbd">使えます</span></li>' +
+    '<li>開放トラバース（放射・移器）の座標計算と配置図 <span class="kbd">使えます</span></li>' +
+    '<li>図面の座標をGPSの座標に合わせて変換し、SIMAで渡す <span class="kbd">使えます</span></li>' +
+    '<li>現場ごとの座標リスト（ローカル座標と正規座標） <span class="kbd">使えます</span></li></ul>' +
     '<p class="note">データは現場名ごとにまとめて保存します。一度開けば、電波のない現場でも使えます。</p></section>' +
     '<section class="card"><div class="card__hd"><b>ホーム画面に追加する</b><span>最初に一度だけ</span></div><ul class="ilist">' +
     '<li><b>iPhone（Safari）</b>：画面下の共有ボタン → <span class="kbd">ホーム画面に追加</span></li>' +
@@ -356,7 +393,9 @@ function vIntro() {
     '<li><b>読み込み</b>：現場一覧の <span class="kbd">バックアップを読み込む</span> で、保存しておいたファイルを選びます。機種変更のときもこの方法で移します。</li></ul></section>' +
     '<section class="card"><div class="card__hd"><b>計算の決まり</b></div><ul class="ilist">' +
     '<li>水準は器高式。器械高 ＝ 地盤高 ＋ 後視、地盤高 ＝ 器械高 － 前視（中間視）。</li>' +
-    '<li>座標は <b>X が北、Y が東</b>（測量座標）。水平角は後視を 0° にした右回り。（杭打ち・トラバースで使います）</li>' +
+    '<li>座標は <b>X が北、Y が東</b>（測量座標）。方向角は X（北）から右回り。水平角は後視を 0° にした右回りで、「度.分秒」で入れます（304.0150 → 304°01′50″）。</li>' +
+    '<li>トラバースは開放トラバースです。閉合差の計算・補正はしません。</li>' +
+    '<li>GPSの合わせ込みはヘルマート変換（回転・平行移動。必要なときだけ縮尺も）です。</li>' +
     '<li>計算結果は、観測した人が確認してから使ってください。</li></ul></section>' +
     '<div class="btnrow"><button class="btn btn--pri" data-sub="guide">詳しい使い方を見る</button></div>' +
     '<p class="ver">' + APP.name + '　バージョン ' + APP.ver + '</p>';
@@ -377,8 +416,11 @@ const MB = {
   ctx: o => '<div class="m-ctx">' + o.t + '</div>',
   seg: o => '<div class="m-seg">' + o.opts.map((t, i) => '<span' + (i === o.on ? ' class="on"' : '') + '>' + t + '</span>').join("") + '</div>',
   card: o => '<div class="m-card"><b>' + o.t + '</b>' + (o.inputs ? '<span class="m-in">' + '<em></em>'.repeat(o.inputs) + '</span>' : '') + '<i></i>'.repeat(o.lines || 0) + '</div>',
-  row: o => '<div class="m-row' + (o.c ? " " + o.c : "") + '"><b>' + o.t + '</b><span class="m-in"><em></em><em></em></span></div>',
-  band: o => '<div class="m-band">' + o.t + '</div>',
+  row: o => '<div class="m-row' + (o.c ? " " + o.c : "") + '"><b>' + o.t + '</b><span class="m-in"><em></em><em></em></span>' + (o.pill ? '<span class="m-pill">' + o.pill + '</span>' : '') + '</div>',
+  band: o => '<div class="m-band' + (o.red ? " red" : "") + '">' + o.t + '</div>',
+  chips: o => '<div class="m-chips">' + o.opts.map((t, i) => '<span' + (i === 0 ? ' class="on"' : '') + '>' + t + '</span>').join("") + '</div>',
+  tbl: o => '<div class="m-card">' + (o.t ? '<b>' + o.t + '</b>' : '') + '<i></i>'.repeat(o.n || 4) + '</div>',
+  rank: o => '<div class="m-card"><b>' + o.t + '</b><div class="m-rank"><span style="background:#DDF0E4"></span><span style="background:#EAF3DA"></span><span style="background:#FBEFCB"></span><span style="background:#FBDDC8"></span><span style="background:#B3271E"></span></div></div>',
   btns: o => '<div class="m-btns"><span class="' + (o.ca || "") + '">' + o.a + '</span><span class="' + (o.cb || "red") + '">' + o.b + '</span></div>',
   fig: o => '<div class="m-fig">' + o.svg + '</div>',
   list: o => '<div class="m-list">' + o.rows.map(r => '<div><span>' + r[0] + '</span><em>' + r[1] + '</em></div>').join("") + '</div>',
@@ -394,6 +436,8 @@ function mini(blocks) {
     return '<div class="m-b">' + MB[type](o) + (mk ? '<span class="mk">' + mk + '</span>' : '') + (mkl ? '<span class="mk mk--l">' + mkl + '</span>' : '') + '</div>';
   }).join("") + '</div>';
 }
+const SVG_TRAV = '<svg viewBox="0 0 100 46"><path d="M10 38L40 20L72 30L92 8" fill="none" stroke="#B3271E" stroke-width="2"/><path d="M40 20L48 6M72 30L82 42" stroke="#2F6B52" stroke-width="1" stroke-dasharray="2 2"/><rect x="7" y="35" width="6" height="6" fill="#1D4636"/><circle cx="48" cy="6" r="2.5" fill="#2F6B52"/><circle cx="82" cy="42" r="2.5" fill="#2F6B52"/></svg>';
+const SVG_STAKE = '<svg viewBox="0 0 100 46"><path d="M20 40L60 8M20 40L80 14M20 40L60 30M20 40L84 34" stroke="#B3271E" stroke-width="1" stroke-dasharray="2 2"/><path d="M20 40L6 26" stroke="#1D4636" stroke-width="1.6"/><circle cx="60" cy="8" r="3" fill="#fff" stroke="#10201A"/><circle cx="80" cy="14" r="3" fill="#10201A"/><circle cx="60" cy="30" r="3" fill="#fff" stroke="#10201A"/><circle cx="84" cy="34" r="3" fill="#fff" stroke="#10201A"/><path d="M20 35L24 42L16 42Z" fill="#B3271E"/><rect x="3" y="23" width="6" height="6" fill="#1D4636"/></svg>';
 const SVG_PROF = '<svg viewBox="0 0 100 40"><path d="M4 12L30 18L44 24L58 28L76 20L96 32V38H4Z" fill="#E9F1EC"/><path d="M4 12L30 18L44 24L58 28L76 20L96 32" fill="none" stroke="#1D4636" stroke-width="1.6"/><g fill="#1D4636"><circle cx="4" cy="12" r="2"/><circle cx="30" cy="18" r="2"/><circle cx="58" cy="28" r="2"/><circle cx="76" cy="20" r="2"/><circle cx="96" cy="32" r="2"/></g><circle cx="44" cy="24" r="2" fill="#B3271E"/></svg>';
 function gsec(id, title, lead, parts, tip) {
   return '<section class="card" id="g-' + id + '"><div class="card__hd"><b>' + title + '</b></div><p class="glead">' + lead + '</p>' +
@@ -401,7 +445,7 @@ function gsec(id, title, lead, parts, tip) {
     (tip ? '<div class="gtip">' + tip + '</div>' : '') + '</section>';
 }
 function vGuide() {
-  const idx = [["sites", "現場の管理"], ["common", "画面のつくり"], ["level", "水準"], ["out", "出力と共有"], ["next", "これから増える機能"]];
+  const idx = [["sites", "現場の管理"], ["common", "画面のつくり"], ["level", "水準"], ["pts", "座標"], ["stake", "杭打ち"], ["trav", "トラバース"], ["gps", "GPS"], ["out", "出力と共有"]];
   return '<div class="chips">' + idx.map(x => '<button class="chip" data-goto="g-' + x[0] + '">' + x[1] + '</button>').join("") + '</div>' +
     gsec("sites", "現場の管理", "データは現場名ごとにまとめて保存します。", [{
       mini: [["hd", { t: "現場一覧" }, 1], ["seg", { opts: ["一覧", "使う前に", "使い方"], on: 0 }], ["warn", { t: "データはこのスマホの中だけに…" }, 2], ["site", { t: "A地区造成" }, 3], ["site", { t: "B橋梁下部" }], ["gap"]],
@@ -409,21 +453,41 @@ function vGuide() {
     }], "<b>ヒント</b>　「バックアップ後に変更あり」と出ている現場は、まだバックアップに入っていない変更があります。")+
     gsec("common", "画面のつくり", "どの機能も同じつくりです。", [{
       mini: [["hd", {}, 2, 1], ["ctx", { t: "器械点 1　器械高 11.425 m" }, 3], ["seg", { opts: ["野帳", "断面図"], on: 0 }, 4], ["card", { t: "入力", inputs: 3 }], ["row", { t: "No.1" }], ["row", { t: "No.2" }], ["tabs", { on: 0 }, 5]],
-      items: ["<b>‹ 現場</b>：現場一覧に戻る", "<b>出力</b>：PDF・CSV・バックアップを選ぶと、すぐ共有画面が開く", "<b>帯</b>：いまの器械点・器械高など、作業中に見たい値", "<b>切り替え</b>：画面の上に固定。下までスクロールしてもすぐ切り替えられる", "<b>タブ</b>：水準・トラバース・杭打ち・GPS・座標を切り替える（薄い表示は準備中）"]
+      items: ["<b>‹ 現場</b>：現場一覧に戻る", "<b>出力</b>：PDF・CSV・バックアップを選ぶと、すぐ共有画面が開く", "<b>帯</b>：いまの器械点・器械高など、作業中に見たい値", "<b>切り替え</b>：画面の上に固定。下までスクロールしてもすぐ切り替えられる", "<b>タブ</b>：水準・トラバース・杭打ち・GPS・座標を切り替える"]
     }]) +
     gsec("level", "水準", "器高式の野帳です。地盤高と器械高は自動で計算します。", [{
       mini: [["hd"], ["ctx", { t: "器械点 2　器械高 10.000 m" }], ["seg", { opts: ["野帳", "断面図"], on: 0 }, 1], ["card", { t: "観測情報", inputs: 2 }, 2], ["card", { t: "既知点", inputs: 3 }, 3], ["band", { t: "器械高 11.425" }], ["row", { t: "No.1 中間視" }, 4], ["row", { t: "TP-1 盛替", c: "red" }, 5], ["btns", { a: "＋中間視", b: "＋盛り替え" }, 6], ["tabs", { on: 0 }]],
-      items: ["<b>野帳／断面図</b>を切り替える", "<b>観測情報</b>：観測日と観測者。PDFの見出しに載る。追加距離・備考の入力欄はここでオン・オフ", "<b>既知点</b>：点名・既知標高・後視。標高がマイナスのときは <b>±</b> を押す", "<b>中間視の行</b>：中間視と追加距離を入れると地盤高が出る", "<b>盛替の行</b>：前視と後視を入れると、次の器械高の帯ができる", "下のボタンで行を足す。点名は前の行から自動で続き番号が入る（書き換えられる）。行の右の <b>＋</b> でその下に差し込み"]
+      items: ["<b>野帳／断面図</b>を切り替える", "<b>観測情報</b>：観測日と観測者。PDFの見出しに載る。区間距離・備考の入力欄はここでオン・オフ", "<b>既知点</b>：点名・既知標高・後視。標高がマイナスのときは <b>±</b> を押す", "<b>中間視の行</b>：中間視を入れると地盤高が出る", "<b>盛替の行</b>：前視と後視を入れると、次の器械高の帯ができる", "下のボタンで行を足す。点名は前の行から自動で続き番号が入る（書き換えられる）。行の右の <b>＋</b> でその下に差し込み"]
     }, {
       cap: "断面図", mini: [["hd"], ["ctx", { t: "器械点 2　器械高 10.000 m" }], ["seg", { opts: ["野帳", "断面図"], on: 1 }], ["fig", { svg: SVG_PROF }, 1], ["list", { rows: [["No.0", "9.793"], ["No.1", "9.507"], ["TP-1", "9.185"]] }, 2], ["tabs", { on: 0 }]],
-      items: ["横軸は<b>追加距離</b>。追加距離を入れた点を結び、各点の標高を表示する。赤い点は盛り替え点", "各点の標高の一覧"]
-    }], "<b>ヒント</b>　数字の欄で改行（次へ）を押すと、次の入力欄に移ります。追加距離は起点からの距離（累加距離）で入れます。") +
+      items: ["既知点から観測順に点を結び、各点の標高を表示する。黒い四角が既知点、赤い点は盛り替え点", "各点の標高の一覧"]
+    }], "<b>ヒント</b>　数字の欄で改行（次へ）を押すと、次の入力欄に移ります。距離を入れなくても断面図は等間隔で描けます。すべての点に区間距離（前の点からの距離）を入れると、実際の距離で描きます。") +
+    gsec("pts", "座標", "現場の点の一覧です。杭打ち・トラバース・GPSのどれからも同じ点を使います。", [{
+      mini: [["hd"], ["ctx", { t: "現場の点 12 点" }], ["chips", { opts: ["すべて", "基準点", "目標点", "仮杭"] }, 1], ["tbl", { t: "ローカル／正規", n: 5 }, 2], ["btns", { a: "＋点を追加", b: "貼り付け", cb: "wh" }, 3], ["card", { t: "まとめて変換", lines: 1 }, 4], ["tabs", { on: 4 }]],
+      items: ["種類で<b>絞り込む</b>", "1つの点に<b>ローカル座標</b>（図面・現地で組んだ座標）と<b>正規座標</b>（平面直角・GPS）を並べて持つ。行を押すと直せる。青い数字はローカルから変換した値", "<b>点を追加</b>・<b>Excelから貼り付け</b>（点名・X・Y・標高の順）・<b>CSV・SIMAを読み込む</b>。同じ名前の点は座標を上書き", "両方の座標がある基準点が2点以上あれば、ローカルだけの点を<b>まとめて正規に変換</b>"]
+    }], "<b>ヒント</b>　杭打ちで使う点は「目標点」、器械点や後視点にする点は「基準点」にします。座標がマイナスのときは <b>±</b> を押します。") +
+    gsec("stake", "杭打ち（逆トラ）", "「杭打ち」で目標点の角度と距離を見て、見通しが悪いときは「据え付け」で仮杭に盛り替えます。", [{
+      cap: "杭打ちの画面", mini: [["hd"], ["ctx", { t: "据え付け 2　器械点 K-1　後視 マンホール大" }, 1], ["seg", { opts: ["据え付け", "杭打ち"], on: 1 }, 2], ["list", { rows: [["A-1", "53°06′55″"], ["A-4", "44°10′45″"], ["G-1", "19°08′21″"]] }, 3], ["fig", { svg: SVG_STAKE }, 4], ["tabs", { on: 2 }]],
+      items: ["<b>帯</b>：いまの器械点と後視点（0°をセットする点）", "<b>据え付け／杭打ち</b>を切り替える", "<b>目標点</b>ごとに水平角（後視 0° から右回り）と距離。打ったら「未」を押して「済」にする", "<b>配置図</b>：器械点から目標点への方向。打った点は黒く塗られる"]
+    }, {
+      cap: "据え付けの画面", mini: [["hd"], ["ctx", { t: "据え付け 1　器械点 マンホール大" }], ["seg", { opts: ["据え付け", "杭打ち"], on: 0 }], ["card", { t: "いまの据え付け", inputs: 2 }, 1], ["row", { t: "K-1 仮杭", c: "tmp", pill: "ここへ盛り替え" }, 2], ["card", { t: "据え付けの履歴", lines: 2 }, 3], ["tabs", { on: 2 }]],
+      items: ["<b>計算に使う座標</b>（ローカル／正規）と<b>器械点・後視点</b>を選ぶ。トラバースで出した点も選べる", "<b>仮杭</b>を角度と距離で観測し、<b>ここへ盛り替え</b>を押すと、仮杭が次の器械点、いまの器械点が後視になって杭打ちの画面に戻る", "<b>履歴</b>から前の据え付けに戻れる。最後の盛り替えは取り消せる"]
+    }]) +
+    gsec("trav", "トラバース", "開放トラバースです。行ごとに「放射」か「移器」を選んで進めます。閉合差の計算・補正はしません。", [{
+      mini: [["hd"], ["ctx", { t: "器械点 T1　後視 マンホール大" }], ["seg", { opts: ["観測", "配置図"], on: 0 }, 1], ["card", { t: "出発", inputs: 2 }, 2], ["row", { t: "r1 放射", c: "grn" }, 3], ["row", { t: "T1 移器", c: "red" }, 4], ["band", { t: "ここで移器", red: true }], ["btns", { a: "＋放射", b: "＋移器" }, 5], ["tabs", { on: 1 }]],
+      items: ["<b>観測／配置図</b>を切り替える。配置図で位置関係と求めた座標を確認", "<b>出発</b>：座標リストの点から選ぶか、<b>仮の座標で組む</b>（既知点がない現場。器械点の X・Y と後視の方向角を自分で決める）", "<b>放射</b>：いまの器械点から点の座標を出す。器械点はそのまま", "<b>移器</b>：その点が次の器械点になり、後視はいまの器械点になる", "下のボタンで行を足す"]
+    }, {
+      cap: "配置図", mini: [["hd"], ["ctx", { t: "器械点 T2　後視 T1" }], ["seg", { opts: ["観測", "配置図"], on: 1 }], ["fig", { svg: SVG_TRAV }, 1], ["tbl", { t: "求めた座標", n: 3 }, 2], ["tabs", { on: 1 }]],
+      items: ["赤い線が移器のつながり、点線が放射", "求めた点は自動で座標リストに入り、杭打ちの器械点・後視点にも使える"]
+    }], "<b>角度の入れ方</b>　後視を 0° にした右回りの水平角を「度.分秒」で1つの欄に。304.0150 → 304°01′50″（すぐ下に度分秒で表示）。仮の座標で組んだ点も、あとで基準点の正規座標がわかれば、座標タブでまとめて変換できます。") +
+    gsec("gps", "GPS（座標の合わせ込み）", "図面のローカル座標を、現地でGPSで取った座標に合わせて変換します。", [{
+      mini: [["hd"], ["ctx", { t: "ローカル → 正規　縮尺1固定" }], ["card", { t: "基準点 マンホール大", inputs: 2 }, 1], ["card", { t: "基準点 マンホール小", inputs: 2 }, 2], ["rank", { t: "ずれの判定" }, 3], ["card", { t: "目標点の正規座標", lines: 2 }, 4], ["btns", { a: "書き込む", b: "SIMAで共有", cb: "wh" }, 5], ["tabs", { on: 3 }]],
+      items: ["<b>基準点</b>を座標リストから選ぶ。ローカル座標は自動で入る", "GPSで取った座標を打ち込む。その点の<b>正規座標</b>として座標リストに書き戻す", "<b>ずれ</b>を5段階で判定。3点以上あれば、縮尺補正で合わせられるかも判定する", "目標点をローカルから正規に変換した結果", "<b>座標リストに書き込む</b>と杭打ちでそのまま使える。<b>SIMAで共有</b>してGPSのアプリに渡す"]
+    }], '<b>ずれの5段階</b>' + rankScale() + '<div style="margin-top:6px">基本は縮尺 1 のまま。どうしても合わないときだけ「縮尺も現地に合わせて補正する」をオンにします。</div>') +
     gsec("out", "出力と共有", "出力は、スマホの共有画面からそのまま送ります。", [{
-      mini: [["hd", {}, 1], ["gap"], ["list", { rows: [["観測記録", "PDF"], ["処理用", "CSV"], ["バックアップ", "JSON"]] }, 2], ["gap"], ["share", {}, 3], ["gap"]],
-      items: ["右上の<b>出力</b>を押す", "出力するものを選ぶ。<b>PDF</b>は観測記録（野帳と断面図）、<b>CSV</b>はデータ処理用、<b>バックアップ</b>は現場の全データ", "すぐに<b>共有画面</b>が開く。チャット・メール・ファイルに保存など、送り先を選ぶ"]
-    }], "<b>ファイル名</b>　「現場名_種類_日付」で自動で付きます（例：A地区造成_水準野帳_" + ymd() + ".pdf）。共有画面が使えないブラウザでは、ファイルとして保存します。") +
-    '<section class="card soon" id="g-next"><div class="card__hd"><b>これから増える機能</b></div><ul>' +
-    '<li><b>杭打ち（逆トラ）</b>と<b>座標</b>：次に追加</li><li><b>トラバース</b>：そのあと</li><li><b>GPS</b>（座標の合わせ込み・SIMA）：そのあと</li></ul><p class="note">追加したときに、この説明も足します。</p></section>';
+      mini: [["hd", {}, 1], ["gap"], ["list", { rows: [["観測記録", "PDF"], ["処理用", "CSV"], ["座標", "SIM"], ["バックアップ", "JSON"]] }, 2], ["gap"], ["share", {}, 3], ["gap"]],
+      items: ["右上の<b>出力</b>を押す。出せるものは画面（水準・トラバースなど）ごとに変わる", "<b>PDF</b>は観測記録（表と図）、<b>CSV</b>はデータ処理用、<b>SIMA</b>は座標（GPS・座標の画面）、<b>バックアップ</b>は現場の全データ", "すぐに<b>共有画面</b>が開く。チャット・メール・ファイルに保存など、送り先を選ぶ"]
+    }], "<b>ファイル名</b>　「現場名_種類_日付」で自動で付きます（例：A地区造成_杭打ち一覧_" + ymd() + ".pdf）。共有画面が使えないブラウザでは、ファイルとして保存します。");
 }
 
 /* ---------- 画面：出力シート・現場メニュー ---------- */
@@ -435,11 +499,14 @@ function sheetHTML() {
       items.push(["pdf", "観測記録 PDF", "水準野帳と縦断面図", "PDF"]);
       items.push(["csv", "処理用 CSV", "表計算で扱いやすい野帳の表", "CSV"]);
     }
+    else geoOutItems().forEach(x => items.push(x));
     items.push(["json", "現場のバックアップ", "この現場のすべてのデータ", "JSON"]);
     return '<h2>出力</h2><div class="note" style="margin:0 0 4px">' + esc(s.name) + '／' + TABS.find(t => t.k === S.tab).t + '</div>' +
       '<h3>選ぶとすぐ共有画面が開きます</h3>' + items.map(it => '<button class="outitem" data-export="' + it[0] + '"><span><b>' + it[1] + '</b><small>' + it[2] + '</small></span><span class="ext">' + it[3] + '</span></button>').join("") +
       '<div class="btnrow" style="margin-top:10px"><button class="btn" data-act="closesheet">閉じる</button></div>';
   }
+  if (sh.kind === "pt") return ptSheet(sh);
+  if (sh.kind === "paste") return pasteSheet(sh);
   if (sh.kind === "site") {
     const s = DB.sites.find(x => x.id === sh.id); if (!s) return "";
     return '<h2>' + esc(s.name) + '</h2><div class="note" style="margin:0 0 8px">作成 ' + fmtStamp(s.created) + '　最終更新 ' + fmtStamp(s.updated) + (s.lastBackup ? '　バックアップ ' + fmtStamp(s.lastBackup) : '') + '</div>' +
@@ -464,7 +531,7 @@ function render(keepScroll) {
   } else {
     const s = site();
     if (S.tab === "level") { sc.innerHTML = S.levelView === "prof" ? vLevelProf(s.level) : vLevelBook(s.level); if (S.levelView === "book") { refreshLevel(); markBad(); } }
-    else sc.innerHTML = vSoon(S.tab);
+    else { geoRender(s, sc); markBad(); }
   }
   sc.scrollTop = keepScroll ? top : 0;
   $("#sheet").hidden = $("#scrim").hidden = !S.sheet;
@@ -538,10 +605,10 @@ function download(blob, name) {
 function levelCSV(s) {
   const L = s.level, c = levCalc(L), rows = bookRows(L, c);
   const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const head = ["器械点", "測点"].concat(L.opts.dist ? ["追加距離"] : [], ["後視BS", "中間視IS", "前視FS", "器械高IH", "地盤高GH"], L.opts.note ? ["備考"] : []);
+  const head = ["器械点", "測点"].concat(L.opts.dist ? ["区間距離", "既知点からの距離"] : [], ["後視BS", "中間視IS", "前視FS", "器械高IH", "地盤高GH"], L.opts.note ? ["備考"] : []);
   const lines = [head.map(q).join(",")];
   rows.filter(r => r.kind === "r").forEach(r => {
-    lines.push([r.no, q(r.name)].concat(L.opts.dist ? [q(r.d)] : [], [q(r.bs), q(r.is), q(r.fs), r.ih == null ? "" : r.ih.toFixed(3), r.gh == null ? "" : r.gh.toFixed(3)], L.opts.note ? [q(r.note)] : []).join(","));
+    lines.push([r.no, q(r.name)].concat(L.opts.dist ? [q(r.d), r.ch == null ? "" : r.ch] : [], [q(r.bs), q(r.is), q(r.fs), r.ih == null ? "" : r.ih.toFixed(3), r.gh == null ? "" : r.gh.toFixed(3)], L.opts.note ? [q(r.note)] : []).join(","));
   });
   return new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
 }
@@ -613,7 +680,7 @@ async function levelPdf(s) {
   const L = s.level, c = levCalc(L), rows = bookRows(L, c);
   const W = 1240, H = 1754, M = 76;
   const cols = [{ k: "name", t: "測点", w: 1.7, al: "l" }];
-  if (L.opts.dist) cols.push({ k: "d", t: "追加距離", w: 1.1 });
+  if (L.opts.dist) cols.push({ k: "d", t: "区間距離", w: 1.1 });
   cols.push({ k: "bs", t: "後視 B.S." }, { k: "is", t: "中間視 I.S." }, { k: "fs", t: "前視 F.S." }, { k: "ih", t: "器械高 I.H." }, { k: "gh", t: "地盤高 G.H." });
   if (L.opts.note) cols.push({ k: "note", t: "備考", w: 1.9, al: "l" });
   cols.forEach(cl => cl.w = cl.w || 1.15);
@@ -623,7 +690,7 @@ async function levelPdf(s) {
   const per = Math.floor((H - M - FOOT - TOP - TH) / RH);
   const chunks = [];
   for (let i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
-  const pts = profilePts(L), hasProf = pts.length >= 2;
+  const pd = profileData(L), pts = pd.pts, hasProf = pts.length >= 2;
   const total = chunks.length + (hasProf ? 1 : 0);
   const pages = [];
   const formula = "器械高 I.H. ＝ 地盤高 G.H. ＋ 後視 B.S.　／　地盤高 G.H. ＝ 器械高 I.H. － 前視・中間視　（単位：m）";
@@ -663,7 +730,7 @@ async function levelPdf(s) {
     const { cv, ctx } = newPage();
     pdfHead(ctx, s, L, "水準測量 縦断面図", M, W);
     const fw = W - 2 * M, fh = 720;
-    try { const img = await svgImage(profileSVG(pts, fw, fh, 2.4)); ctx.drawImage(img, M, TOP, fw, fh); }
+    try { const img = await svgImage(profileSVG(pd, fw, fh, 2.4)); ctx.drawImage(img, M, TOP, fw, fh); }
     catch (e) { ctx.font = "400 22px " + SANS; ctx.fillStyle = "#B3271E"; ctx.textAlign = "left"; ctx.fillText("この端末では断面図を描けませんでした。", M, TOP + 40); }
     ctx.strokeStyle = "#000"; ctx.lineWidth = 1.2; ctx.strokeRect(M, TOP, fw, fh);
     let y = TOP + fh + 40;
@@ -672,12 +739,13 @@ async function levelPdf(s) {
     ctx.font = "400 19px " + SANS;
     pts.slice(0, maxRows * 3).forEach((pt, i) => {
       const cx = M + Math.floor(i / maxRows) * colW, cy = y + (i % maxRows) * 34 + 17;
-      ctx.fillStyle = pt.tp ? "#B3271E" : "#000"; ctx.textAlign = "left"; ctx.font = "700 19px " + SANS; ctx.fillText(fitText(ctx, pt.n, colW * 0.4), cx, cy);
-      ctx.font = "500 18px " + MONO; ctx.fillStyle = "#555"; ctx.textAlign = "right"; ctx.fillText(pt.d + "m", cx + colW * 0.62, cy);
-      ctx.fillStyle = pt.tp ? "#B3271E" : "#000"; ctx.font = "600 19px " + MONO; ctx.fillText(pt.gh.toFixed(3), cx + colW - 20, cy);
+      const red = pt.kind === "tp";
+      ctx.fillStyle = red ? "#B3271E" : "#000"; ctx.textAlign = "left"; ctx.font = "700 19px " + SANS; ctx.fillText(fitText(ctx, pt.n + (pt.kind === "bm" ? "（既知点）" : ""), colW * (pd.dist ? 0.5 : 0.62)), cx, cy);
+      if (pd.dist) { ctx.font = "500 18px " + MONO; ctx.fillStyle = "#555"; ctx.textAlign = "right"; ctx.fillText(pt.ch + "m", cx + colW * 0.66, cy); }
+      ctx.fillStyle = red ? "#B3271E" : "#000"; ctx.textAlign = "right"; ctx.font = "600 19px " + MONO; ctx.fillText(pt.gh.toFixed(3), cx + colW - 20, cy);
     });
     if (pts.length > maxRows * 3) { ctx.fillStyle = "#555"; ctx.textAlign = "left"; ctx.font = "400 17px " + SANS; ctx.fillText("ほか " + (pts.length - maxRows * 3) + " 点（野帳の表を参照）", M, H - M - FOOT + 20); }
-    pdfFoot(ctx, "横軸は追加距離（起点からの距離）。赤は盛り替え点。", total, total, M, W, H);
+    pdfFoot(ctx, (pd.dist ? "横軸は区間距離を足し上げた距離（既知点が 0 m）。" : "点は観測順に等間隔（距離は反映していません）。") + "黒い四角は既知点、赤は盛り替え点。", total, total, M, W, H);
     pages.push(await toJpeg(cv));
   }
   return makePdf(pages);
@@ -699,7 +767,7 @@ async function doExport(kind) {
       await shareFile(levelCSV(s), base + "_水準野帳_" + ymd() + ".csv");
     } else if (kind === "json") {
       await backupSite(s);
-    }
+    } else await geoExport(kind, s);
   } catch (e) { busy(false); toast("出力できませんでした：" + (e && e.message ? e.message : "不明なエラー")); }
 }
 async function backupSite(s) {
@@ -740,6 +808,7 @@ async function createSite() {
   if (r.btn !== "ok") return;
   if (!r.value) { toast("現場名を入れてください"); return; }
   const s = newSite(r.value); DB.sites.push(s); writeNow(); askPersist();
+  S.levelView = "book";
   openSite(s.id);
 }
 function openSite(id) {
@@ -772,7 +841,7 @@ async function siteMenu(act, id) {
 }
 
 /* ---------- 水準の操作 ---------- */
-function newRow(type, name) { return { id: uid(), type, name: name || "", is: "", fs: "", bs: "", d: "", note: "" }; }
+function newRow(type, name) { return { id: uid(), type, name: name || "", is: "", fs: "", bs: "", sd: "", note: "" }; }
 function nextName(L, type, before) {
   const rows = before == null ? L.rows : L.rows.slice(0, before);
   if (type === "TP") return "TP-" + (rows.filter(r => r.type === "TP").length + 1);
@@ -796,6 +865,10 @@ document.addEventListener("input", e => {
   const el = e.target, s = site();
   if (!s || S.view !== "site") return;
   const L = s.level;
+  if (el.dataset.draft && S.sheet && S.sheet.draft) { S.sheet.draft[el.dataset.draft] = el.value; validate(el); return; }
+  if (el.dataset.pastetext && S.sheet) { S.sheet.text = el.value; const pv = $("#pastePrev"); if (pv) pv.innerHTML = pastePreview(parseRows(el.value)); return; }
+  if (el.dataset.sp) { setPath(s, el.dataset.sp, el.value); validate(el); touch(s); geoRefresh(s); return; }
+  if (el.dataset.pid) { const p = s.points.find(x => x.id === el.dataset.pid); if (p) { p[el.dataset.pk] = el.value; validate(el); touch(s); geoRefresh(s); } return; }
   if (el.dataset.row) { const r = L.rows.find(x => x.id === el.dataset.row); if (r) r[el.dataset.k] = el.value; }
   else if (el.dataset.f) setPath(L, el.dataset.f, el.value);
   else return;
@@ -803,7 +876,11 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   const el = e.target, s = site();
-  if (el.dataset.opt && s) { s.level.opts[el.dataset.opt] = el.checked; touch(s); render(true); }
+  if (!s) return;
+  if (el.dataset.opt) { s.level.opts[el.dataset.opt] = el.checked; touch(s); render(true); }
+  else if (el.dataset.ssel) { setPath(s, el.dataset.ssel, el.value); touch(s); render(true); }
+  else if (el.dataset.gpair != null) { s.gps.pairs[+el.dataset.gpair] = el.value; s.gps.pairs = s.gps.pairs.filter((v, i, a) => a.indexOf(v) === i); touch(s); render(true); }
+  else if (el.id === "gScale") { s.gps.scale = el.checked; touch(s); render(true); }
 });
 document.addEventListener("keydown", e => {
   const el = e.target;
@@ -813,7 +890,9 @@ document.addEventListener("keydown", e => {
   if (i >= 0 && all[i + 1]) { e.preventDefault(); all[i + 1].focus(); }
 });
 document.addEventListener("click", e => {
-  const t = e.target.closest("button"); if (!t || t.closest(".dlg")) return;
+  const t = e.target.closest("button");
+  if (!t) { const tr = e.target.closest("tr[data-pedit],tr[data-pinfo]"); if (tr && site()) geoRowClick(tr, site()); return; }
+  if (t.closest(".dlg")) return;
   const d = t.dataset, s = site();
   if (d.tab) { S.tab = d.tab; render(); return; }
   if (d.sub) { S[subDef().key] = d.sub; render(); return; }
@@ -823,6 +902,7 @@ document.addEventListener("click", e => {
   if (d.smenu) { siteMenu(d.smenu, S.sheet && S.sheet.id); return; }
   if (d.export) { doExport(d.export); return; }
   if (d.neg) { const i = document.getElementById(d.neg); if (i) { const v = i.value.trim(); i.value = v.startsWith("-") ? v.slice(1) : "-" + v; i.dispatchEvent(new Event("input", { bubbles: true })); } return; }
+  if (s && S.view === "site" && geoClick(d, s)) return;
   if (s && S.view === "site") {
     const L = s.level;
     if (d.type) { const r = L.rows.find(x => x.id === d.type); if (r && r.type !== d.v) { r.type = d.v; if (d.v === "TP" && !/^TP/i.test(r.name)) { /* 点名はそのまま */ } touch(s); render(true); } return; }
@@ -846,6 +926,7 @@ document.addEventListener("click", e => {
 });
 $("#scrim").addEventListener("click", () => { S.sheet = null; render(true); });
 $("#fileIn").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) restoreFile(f); });
+$("#fileIn2").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importPointsFile(f).catch(() => toast("このファイルは読み込めません")); });
 
 /* ---------- オフライン対応（サービスワーカー）と更新のお知らせ ---------- */
 function setupSW() {

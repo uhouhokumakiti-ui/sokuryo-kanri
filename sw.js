@@ -1,12 +1,13 @@
 /* 地質調査用測量管理アプリ — オフライン用のサービスワーカー
    ファイルを更新したら、下の版を app.js の APP.ver と同じ値に上げてください。 */
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const PREFIX = "sokuryo-kanri-";           // 日報アプリなど、同じアカウントの他アプリのキャッシュと混ざらないための名前
 const CACHE = PREFIX + VERSION;
 const ASSETS = [
   "./",
   "./index.html",
   "./css/app.css",
+  "./js/geo.js",
   "./js/app.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",

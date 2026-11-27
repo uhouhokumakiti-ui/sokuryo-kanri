@@ -2,17 +2,19 @@
 
 水準・トラバース・杭打ち・GPSの測量計算を、現場ごとにまとめて扱うスマホ向けアプリ（PWA）です。
 
-- 版：0.1.0（第1段階：現場管理の骨組み＋水準）
-- 次の予定：杭打ち（逆トラ）と座標 → トラバース → GPS
+- 版：0.2.0（水準・座標・杭打ち（逆トラ）・トラバース・GPS がそろった版）
+- SIMA は標準の座標データ形式（A01 行・Shift_JIS）で出力。いつも使う GPS アプリの見本ファイルに合わせて調整予定
 
 ## ファイルの構成
 
 ```
 index.html              画面の入れ物
 css/app.css             見た目
-js/app.js               計算・画面・保存・出力のすべて
+js/app.js               画面のおおもと・水準・保存・出力のしくみ
+js/geo.js               座標・杭打ち・トラバース・GPS・SIMA
 manifest.webmanifest    ホーム画面に追加したときの名前とアイコン
 sw.js                   電波のない場所でも開けるようにする仕組み（サービスワーカー）
+.nojekyll               GitHub Pages にそのまま公開させるための空ファイル
 icons/                  アイコン
 ```
 
@@ -20,7 +22,7 @@ icons/                  アイコン
 
 1. GitHub で新しいリポジトリを作る（例：`sokuryo-kanri`）。
    無料プランで GitHub Pages を使うには、リポジトリを **Public** にします。
-2. このフォルダの中身（`index.html`・`css`・`js`・`icons`・`manifest.webmanifest`・`sw.js`）を、リポジトリの一番上にアップロードする。
+2. このフォルダの中身（`index.html`・`css`・`js`・`icons`・`manifest.webmanifest`・`sw.js`・`.nojekyll`）を、リポジトリの一番上にアップロードする。
    画面上なら「Add file」→「Upload files」で、フォルダごとドラッグできます。
 3. リポジトリの「Settings」→「Pages」を開き、「Branch」を `main`・`/ (root)` にして「Save」。
 4. 数分たつと `https://（アカウント名）.github.io/sokuryo-kanri/` で開けます。
@@ -36,7 +38,7 @@ icons/                  アイコン
 ## 更新するとき
 
 1. ファイルを書き換える。
-2. `js/app.js` の `APP.ver` と `sw.js` の `VERSION` を、同じ新しい値に上げる（例：`0.1.0` → `0.1.1`）。
+2. `js/app.js` の `APP.ver` と `sw.js` の `VERSION` を、同じ新しい値に上げる（例：`0.2.0` → `0.2.1`）。新しい js ファイルを足したときは `sw.js` の `ASSETS` にも足す。
    これを忘れると、スマホに古い版が残ったままになります。
 3. GitHub にアップロードする。次にアプリを開いたとき「新しい版があります」と出るので「更新する」を押す。入力済みのデータは消えません。
 
