@@ -559,7 +559,8 @@ async function importPointsFile(file) {
   const buf = await file.arrayBuffer();
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder("shift_jis").decode(buf); }
-  text = text.replace(/^﻿/, "");
+  text = text.replace(/^\uFEFF/, "");
+  if (/^\s*\{/.test(text)) { let d = null; try { d = JSON.parse(text); } catch (e) {} if (d && d.app === "sokuryo-kanri" && d.kind === "points") { importPack(d); return; } toast("このファイルは読み込めません"); return; }
   let rows = [], src = "CSV";
   if (/^\s*A01,/m.test(text)) {
     src = "SIMA";

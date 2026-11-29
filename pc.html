@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>座標データ作成 1.0（PC用）｜測量管理</title>
+<link rel="icon" href="data:image/png;base64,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">
+<style>
+/* PC用：決まった列の表に入力・貼り付けし、チェックを通ったらスマホ用ファイルを書き出す */
+:root{
+  --paper:#FBFBF7;--ink:#10201A;--yacho:#1D4636;--yacho-2:#2F6B52;--red:#B3271E;
+  --rule:#C7D3CB;--grid:#E4EBE6;--muted:#55665E;--field:#FFFFFF;--stage:#EEF2EF;
+  --err-bg:#FFEDEA;--warn-bg:#FFF6DC;--warn-bd:#E8CF8A;--warn-ink:#6B5310;--add-bg:#EAF5EE;--chg-bg:#FDF1DD;
+  --sans:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--stage);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55}
+button,input,select{font-family:inherit;font-size:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--yacho-2);outline-offset:1px}
+.wrap{max-width:1280px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.top{background:var(--yacho);color:#fff}
+.top .wrap{padding-block:14px;display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap}
+.top h1{margin:0;font-size:20px}
+.top h1 small{font-size:12px;font-weight:700;background:rgba(255,255,255,.16);border-radius:4px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+.top p{margin:0;font-size:13px;opacity:.8}
+.flow{list-style:none;counter-reset:f;display:flex;flex-wrap:wrap;gap:6px 18px;margin:14px 0 0;padding:0;font-size:12.5px;color:var(--muted)}
+.flow li{counter-increment:f;display:flex;align-items:center;gap:6px}
+.flow li::before{content:counter(f);width:18px;height:18px;border-radius:50%;background:var(--yacho);color:#fff;font:600 11px/18px var(--mono);text-align:center}
+.flow b{color:var(--ink)}
+.layout{display:grid;gap:16px;margin:14px 0 40px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:1080px){.layout{grid-template-columns:minmax(0,1fr) 340px;align-items:start}.side{position:sticky;top:12px}}
+.panel{background:var(--field);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+.panel h2{margin:0 0 10px;font-size:14px;color:var(--yacho);display:flex;align-items:center;gap:8px}
+.panel h2 span{font-size:12px;font-weight:400;color:var(--muted)}
+.meta{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.meta label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+.meta input{height:38px;padding:0 10px;border:1px solid var(--rule);border-radius:7px;background:#fff;min-width:260px}
+.meta input.bad{border-color:var(--red);background:var(--err-bg)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid var(--rule);background:#fff;color:var(--ink);font-weight:700;height:38px;padding:0 14px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#F3F6F4}
+.btn--pri{background:var(--yacho);border-color:var(--yacho);color:#fff}
+.btn--pri:hover{background:#163829}
+.btn--pri:disabled{background:#8FA59A;border-color:#8FA59A;cursor:not-allowed}
+.btn--dan{color:var(--red);border-color:#E2C3BF}
+.hint{font-size:12px;color:var(--muted);margin:8px 0 0}
+.hint kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff}
+.tblwrap{overflow-x:auto;border:1px solid var(--rule);border-radius:8px}
+table.grid{border-collapse:collapse;width:100%;min-width:900px}
+.grid th{position:sticky;top:0;background:#E8EDEA;font-size:12px;font-weight:700;text-align:center;padding:6px 4px;border-bottom:1px solid var(--rule);white-space:nowrap}
+.grid th small{display:block;font-weight:400;color:var(--muted);font-size:10.5px}
+.grid th.gl{background:#E3ECE6}.grid th.gs{background:#E6EAF3}
+.grid td{border-bottom:1px solid var(--grid);padding:0}
+.grid td.no{width:44px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--muted);background:#F7F9F7}
+.grid td.del{width:36px;text-align:center}
+.grid input,.grid select{width:100%;height:32px;border:0;border-left:1px solid var(--grid);background:transparent;padding:0 8px;color:var(--ink)}
+.grid select{padding:0 4px}
+.grid input.n{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+.grid input:focus,.grid select:focus{background:#F1F8F4;outline:2px solid var(--yacho-2);outline-offset:-2px}
+.grid .bad{background:var(--err-bg)!important}
+.grid .warn{background:var(--warn-bg)}
+.grid tr.add td.no{background:var(--add-bg);color:#17603C;font-weight:700}
+.grid tr.chg td.no{background:var(--chg-bg);color:#8A5A00;font-weight:700}
+.grid .x{appearance:none;border:0;background:transparent;color:#B9C4BE;cursor:pointer;font-size:14px;width:100%;height:32px}
+.grid .x:hover{color:var(--red)}
+.under{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.count{font-size:12.5px;color:var(--muted);margin-left:auto}
+.count b{color:var(--ink)}
+.checks h3{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;display:flex;align-items:center;gap:6px}
+.checks h3:first-of-type{margin-top:0}
+.tag{font-size:11px;font-weight:700;border-radius:4px;padding:0 6px}
+.tag.e{background:var(--red);color:#fff}.tag.w{background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-bd)}.tag.ok{background:#DDF0E4;color:#17603C}.tag.d{background:var(--chg-bg);color:#8A5A00}
+.issues{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:280px;overflow:auto}
+.issues li{font-size:12.5px;padding:5px 8px;border-radius:6px;cursor:pointer}
+.issues li.e{background:var(--err-bg)}.issues li.w{background:var(--warn-bg)}
+.issues li b{font-family:var(--mono);font-size:11.5px;margin-right:4px}
+.okmsg{font-size:13px;padding:8px 10px;border-radius:6px;background:#EEF7F1;color:#17603C}
+.diff{width:100%;border-collapse:collapse;font-size:12px}
+.diff td{padding:4px 4px;border-bottom:1px solid var(--grid)}
+.diff td.n{font-family:var(--mono);text-align:right;white-space:nowrap}
+.export{margin-top:14px;padding-top:14px;border-top:1px solid var(--grid)}
+.export .btn{width:100%;height:46px;font-size:15px}
+.export p{font-size:12px;color:var(--muted);margin:8px 0 0}
+.modal{position:fixed;inset:0;background:rgba(16,32,26,.45);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal .box{background:var(--paper);border-radius:12px;padding:18px;max-width:460px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.modal h3{margin:0 0 8px;font-size:15px}
+.modal p{margin:0 0 10px;font-size:13.5px}
+.modal ul{margin:0 0 12px;padding-left:1.2em;font-size:12.5px;max-height:220px;overflow:auto}
+.modal .row2{display:flex;gap:16px;margin:6px 0 12px;font-size:13.5px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60}
+.toast.on{opacity:.95}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><h1>座標データ作成<small>PC用</small><small>版 1.0</small></h1><p>測量管理アプリにスマホで読み込む座標ファイルを作ります。このファイル1つで動きます（ネット不要）</p></div></header>
+<div class="wrap">
+  <ol class="flow">
+    <li><b>現場名</b>を入れる</li>
+    <li>表に<b>入力・Excelから貼り付け</b></li>
+    <li>右の<b>確認</b>でエラーを直す</li>
+    <li><b>スマホ用ファイル</b>を書き出す</li>
+    <li>スマホに送り、アプリの<b>「ファイルを読み込む」</b>で読む</li>
+  </ol>
+  <div class="layout">
+    <div>
+      <section class="panel">
+        <h2>現場 <span>アプリでは、同じ名前の現場に入ります（なければ新しく作ります）</span></h2>
+        <div class="meta">
+          <div><label for="siteName">現場名（必須）</label><input id="siteName" placeholder="例：A地区造成" maxlength="60"></div>
+          <div><label for="author">作成者</label><input id="author" placeholder="氏名" maxlength="30" style="min-width:160px"></div>
+          <div class="btns">
+            <button class="btn" id="bOpen">ファイルを開く</button>
+            <button class="btn" id="bCompare">前回のファイルと比べる</button>
+            <button class="btn" id="bCopyHead">Excel用の見出しをコピー</button>
+            <button class="btn btn--dan" id="bClear">新しく作る</button>
+          </div>
+        </div>
+        <p class="hint">「ファイルを開く」は、このページで書き出したファイル（続きの編集）と、CSV・SIMA（座標ソフトから出したもの）に対応しています。</p>
+      </section>
+      <section class="panel">
+        <h2>座標 <span>X は北、Y は東。ローカル＝図面・現地で組んだ座標、正規＝平面直角座標・GPS</span></h2>
+        <div class="tblwrap"><table class="grid" id="grid"></table></div>
+        <div class="under">
+          <button class="btn" id="bAdd">行を 10 行追加</button>
+          <span class="count" id="count"></span>
+        </div>
+        <p class="hint">Excelでセル範囲をコピーし、貼り付けたい先頭のセルを選んで <kbd>Ctrl</kbd>+<kbd>V</kbd>。列の順番は上の表と同じです。点名とX・Yだけなら、点名の列に点名を、ローカルX（または正規X）の列にX・Yを貼り付けます。<kbd>Enter</kbd> で下のセルへ移ります。全角数字・桁区切りのカンマ・全角マイナスは自動で直します。</p>
+      </section>
+    </div>
+    <aside class="side">
+      <section class="panel checks" id="checks"></section>
+    </aside>
+  </div>
+</div>
+<input type="file" id="fOpen" accept=".json,.csv,.sim,.txt,.tsv" hidden>
+<input type="file" id="fCompare" accept=".json" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const KEY = "sokuryo-kanri-pc:draft";
+const PCVER = "1.0";   // 直したら上げる（画面の「版」と、書き出すファイルに入る）
+const COLS = [
+  { k: "n", t: "点名", w: 150 },
+  { k: "k", t: "種別", w: 90 },
+  { k: "lx", t: "X", sub: "ローカル", g: "l" }, { k: "ly", t: "Y", sub: "ローカル", g: "l" },
+  { k: "x", t: "X", sub: "正規", g: "s" }, { k: "y", t: "Y", sub: "正規", g: "s" },
+  { k: "h", t: "標高", sub: "なくてもよい" }
+];
+const NUMK = ["lx", "ly", "x", "y", "h"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+const pad2 = n => String(n).padStart(2, "0");
+const ymd = () => { const d = new Date(); return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()); };
+function num(v) { const t = String(v ?? "").trim(); if (!t || !/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return null; const n = Number(t); return Number.isFinite(n) ? n : null; }
+/* 全角数字・全角記号・桁区切り・空白を直す */
+function normNum(v) {
+  return String(v ?? "").replace(/[０-９．－＋，]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[−‐ー―]/g, "-").replace(/[,\s]/g, "").replace(/^\+/, "");
+}
+function kindOf(v) { const t = String(v ?? "").trim(); if (/^(基|基準|基準点|ref|r|b)$/i.test(t)) return "ref"; return "tgt"; }
+const blankRow = () => ({ n: "", k: "tgt", lx: "", ly: "", x: "", y: "", h: "" });
+const used = r => !!(r.n.trim() || NUMK.some(k => String(r[k]).trim()));
+
+let D = { site: "", author: "", rows: [], base: null, baseName: "" };
+function load() { try { const d = JSON.parse(localStorage.getItem(KEY) || "null"); if (d && Array.isArray(d.rows)) D = Object.assign(D, d); } catch (e) {} if (!D.rows.length) D.rows = Array.from({ length: 20 }, blankRow); }
+let saveT; function saveNow() { clearTimeout(saveT); saveT = null; try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) {} }
+function save() { clearTimeout(saveT); saveT = setTimeout(saveNow, 300); }
+window.addEventListener("pagehide", () => { if (saveT) saveNow(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && saveT) saveNow(); });
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
+function modal(title, html, buttons) {
+  return new Promise(res => {
+    const w = document.createElement("div"); w.className = "modal";
+    w.innerHTML = '<div class="box" role="dialog" aria-modal="true"><h3>' + esc(title) + '</h3>' + html + '<div class="btns">' + buttons.map((b, i) => '<button class="btn ' + (b.pri ? "btn--pri" : "") + '" data-i="' + i + '">' + esc(b.label) + '</button>').join("") + '</div></div>';
+    document.body.appendChild(w);
+    w.addEventListener("click", e => { const b = e.target.closest("[data-i]"); if (b) { const v = buttons[+b.dataset.i].value; const form = {}; w.querySelectorAll("input:checked").forEach(i => form[i.name] = i.value); w.remove(); res({ v, form }); } else if (e.target === w) { w.remove(); res({ v: null, form: {} }); } });
+    const p = w.querySelector(".btn--pri"); if (p) p.focus();
+  });
+}
+
+/* ---------- 表 ---------- */
+function renderGrid() {
+  let h = '<thead><tr><th>No</th>' + COLS.map(c => '<th class="' + (c.g ? "g" + c.g : "") + '"' + (c.w ? ' style="width:' + c.w + 'px"' : '') + '>' + (c.sub ? '<small>' + c.sub + '</small>' : '') + c.t + '</th>').join("") + '<th></th></tr></thead><tbody>';
+  D.rows.forEach((r, i) => {
+    h += '<tr data-r="' + i + '"><td class="no">' + (i + 1) + '</td>';
+    COLS.forEach((c, j) => {
+      if (c.k === "k") h += '<td><select data-r="' + i + '" data-c="' + j + '" aria-label="' + (i + 1) + '行目 種別"><option value="ref"' + (r.k === "ref" ? " selected" : "") + '>基準点</option><option value="tgt"' + (r.k !== "ref" ? " selected" : "") + '>目標点</option></select></td>';
+      else h += '<td><input data-r="' + i + '" data-c="' + j + '" class="' + (c.k === "n" ? "" : "n") + '" value="' + esc(r[c.k]) + '" aria-label="' + (i + 1) + '行目 ' + (c.sub ? c.sub + " " : "") + c.t + '" autocomplete="off" spellcheck="false"></td>';
+    });
+    h += '<td class="del"><button class="x" data-del="' + i + '" title="この行を消す" aria-label="' + (i + 1) + '行目を消す">✕</button></td></tr>';
+  });
+  $("#grid").innerHTML = h + '</tbody>';
+  check();
+}
+function cell(i, j) { return document.querySelector('#grid [data-r="' + i + '"][data-c="' + j + '"]'); }
+
+/* ---------- 確認（エラー・注意・前回との差） ---------- */
+function median(a) { const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function check() {
+  const E = [], W = [], marks = {};
+  const mark = (i, k, lv) => { const key = i + ":" + k; if (marks[key] !== "bad") marks[key] = lv; };
+  const rows = D.rows.map((r, i) => ({ r, i })).filter(o => used(o.r));
+  if (!D.site.trim()) E.push({ i: -1, t: "現場名が入っていません" });
+  const names = {};
+  rows.forEach(({ r, i }) => { const n = r.n.trim(); if (n) (names[n] = names[n] || []).push(i); });
+  rows.forEach(({ r, i }) => {
+    const n = r.n.trim(), lab = (n || "（点名なし）");
+    if (!n) { E.push({ i, k: "n", t: "点名がありません" }); mark(i, "n", "bad"); }
+    else if (names[n].length > 1) { E.push({ i, k: "n", t: lab + "：同じ点名が " + names[n].map(x => x + 1).join("・") + " 行目にあります" }); mark(i, "n", "bad"); }
+    if (n && /[,]/.test(n)) { E.push({ i, k: "n", t: lab + "：点名にカンマ（,）は使えません" }); mark(i, "n", "bad"); }
+    NUMK.forEach(k => { if (String(r[k]).trim() && num(r[k]) == null) { E.push({ i, k, t: lab + "：数字でない値「" + r[k] + "」があります" }); mark(i, k, "bad"); } });
+    [["lx", "ly", "ローカル"], ["x", "y", "正規"]].forEach(([a, b, nm]) => {
+      const ha = String(r[a]).trim() !== "", hb = String(r[b]).trim() !== "";
+      if (ha !== hb) { E.push({ i, k: ha ? b : a, t: lab + "：" + nm + "の X と Y の片方しかありません" }); mark(i, ha ? b : a, "bad"); }
+    });
+    const hasL = num(r.lx) != null && num(r.ly) != null, hasS = num(r.x) != null && num(r.y) != null;
+    if (!hasL && !hasS && !E.some(e => e.i === i && e.k !== "n")) { E.push({ i, k: "lx", t: lab + "：座標がありません（ローカルか正規のどちらかを入れてください）" }); mark(i, "lx", "bad"); }
+    /* 取り違えの疑い */
+    if (hasS && Math.abs(num(r.x)) < 1000 && Math.abs(num(r.y)) < 1000) { W.push({ i, k: "x", t: lab + "：正規の値が小さすぎます。図面の座標（ローカル）ではありませんか？" }); mark(i, "x", "warn"); mark(i, "y", "warn"); }
+    if (hasL && (Math.abs(num(r.lx)) >= 10000 || Math.abs(num(r.ly)) >= 10000)) { W.push({ i, k: "lx", t: lab + "：ローカルの値が大きすぎます。平面直角座標（正規）ではありませんか？" }); mark(i, "lx", "warn"); mark(i, "ly", "warn"); }
+  });
+  /* ほかの点から大きく離れた点（XとYの入れ違い・桁の間違い） */
+  [["lx", "ly", "ローカル"], ["x", "y", "正規"]].forEach(([a, b, nm]) => {
+    const ps = rows.filter(o => num(o.r[a]) != null && num(o.r[b]) != null);
+    if (ps.length < 3) return;
+    const mx = median(ps.map(o => num(o.r[a]))), my = median(ps.map(o => num(o.r[b])));
+    ps.forEach(({ r, i }) => {
+      const d = Math.hypot(num(r[a]) - mx, num(r[b]) - my);
+      if (d > 2000) { W.push({ i, k: a, t: (r.n.trim() || "（点名なし）") + "：" + nm + "座標がほかの点から約 " + (d / 1000).toFixed(1) + " km 離れています（XとYの入れ違い・桁の間違い？）" }); mark(i, a, "warn"); mark(i, b, "warn"); }
+    });
+  });
+  const refs = rows.filter(o => o.r.k === "ref").length, tgts = rows.filter(o => o.r.k !== "ref").length;
+  if (rows.length && refs < 2) W.push({ i: -1, t: "基準点が " + refs + " 点です。杭打ち・GPSの合わせ込みには基準点が2点以上必要です" });
+  if (rows.length && !tgts) W.push({ i: -1, t: "目標点がありません。杭打ちで打つ点は「目標点」にします" });
+  if (!rows.length) W.push({ i: -1, t: "まだ点がありません" });
+  const refBoth = rows.filter(o => o.r.k === "ref" && num(o.r.lx) != null && num(o.r.x) != null).length;
+
+  /* セルの色 */
+  document.querySelectorAll("#grid .bad,#grid .warn").forEach(e => e.classList.remove("bad", "warn"));
+  Object.keys(marks).forEach(key => { const [i, k] = key.split(":"); const e = cell(+i, COLS.findIndex(c => c.k === k)); if (e) e.classList.add(marks[key]); });
+  $("#siteName").classList.toggle("bad", !D.site.trim());
+
+  /* 前回との差 */
+  const diff = compare(rows.map(o => o.r));
+  document.querySelectorAll("#grid tr.add,#grid tr.chg").forEach(e => e.classList.remove("add", "chg"));
+  if (diff) rows.forEach(({ r, i }) => { const n = r.n.trim(); const tr = document.querySelector('#grid tr[data-r="' + i + '"]'); if (!tr || !n) return; if (diff.add.includes(n)) tr.classList.add("add"); else if (diff.chg.some(c => c.n === n)) tr.classList.add("chg"); });
+
+  /* 右の確認パネル */
+  const li = (o, c) => '<li class="' + c + '" data-go="' + o.i + '" data-k="' + (o.k || "") + '">' + (o.i >= 0 ? '<b>' + (o.i + 1) + '行目</b>' : '') + esc(o.t) + '</li>';
+  let h = '<h2>確認</h2>';
+  h += '<h3><span class="tag e">エラー</span>書き出す前に直してください（' + E.length + '）</h3>' + (E.length ? '<ul class="issues">' + E.map(o => li(o, "e")).join("") + '</ul>' : '<div class="okmsg">エラーはありません</div>');
+  h += '<h3><span class="tag w">注意</span>確認してください（' + W.length + '）</h3>' + (W.length ? '<ul class="issues">' + W.map(o => li(o, "w")).join("") + '</ul>' : '<div class="okmsg">気になる点はありません</div>');
+  h += '<h3><span class="tag d">前回との差</span>' + (D.base ? esc(D.baseName || "前回のファイル") : "") + '</h3>';
+  if (!diff) h += '<p class="hint" style="margin:0">「前回のファイルと比べる」で、前に書き出したファイルを選ぶと、増えた点・消えた点・座標が変わった点を表示します。</p>';
+  else if (!diff.add.length && !diff.del.length && !diff.chg.length) h += '<div class="okmsg">前回のファイルと同じです</div>';
+  else {
+    h += '<p class="hint" style="margin:0 0 6px">増えた <b>' + diff.add.length + '</b> 点・消えた <b>' + diff.del.length + '</b> 点・変わった <b>' + diff.chg.length + '</b> 点（表の行番号の色：緑＝増えた、黄＝変わった）</p><table class="diff">' +
+      diff.add.map(n => '<tr><td><span class="tag ok">増</span></td><td>' + esc(n) + '</td><td></td></tr>').join("") +
+      diff.del.map(n => '<tr><td><span class="tag e">消</span></td><td>' + esc(n) + '</td><td>今回のファイルには入りません</td></tr>').join("") +
+      diff.chg.map(c => '<tr><td><span class="tag d">変</span></td><td>' + esc(c.n) + '</td><td class="n">' + c.t.map(esc).join("<br>") + '</td></tr>').join("") + '</table>';
+  }
+  h += '<div class="export"><button class="btn btn--pri" id="bExport"' + (E.length ? " disabled" : "") + '>' + (E.length ? "エラーを直すと書き出せます（" + E.length + "）" : "スマホ用ファイルを書き出す（" + rows.length + " 点）") + '</button>' +
+    '<p>基準点 ' + refs + '・目標点 ' + tgts + '（ローカルと正規の両方がある基準点 ' + refBoth + '）。書き出したファイルをスマホに送り、アプリの現場一覧で「ファイルを読み込む」を押して選びます。</p></div>';
+  $("#checks").innerHTML = h;
+  $("#count").innerHTML = "入力済み <b>" + rows.length + "</b> 行 ／ 表 " + D.rows.length + " 行";
+  check.E = E; check.W = W; check.rows = rows;
+}
+function compare(cur) {
+  if (!D.base) return null;
+  const b = {}; D.base.forEach(p => b[p.n.trim()] = p);
+  const c = {}; cur.forEach(p => { if (p.n.trim()) c[p.n.trim()] = p; });
+  const add = Object.keys(c).filter(n => !b[n]), del = Object.keys(b).filter(n => !c[n]), chg = [];
+  Object.keys(c).filter(n => b[n]).forEach(n => {
+    const t = [];
+    if ((c[n].k === "ref") !== (b[n].k === "ref")) t.push("種別 " + (b[n].k === "ref" ? "基準点" : "目標点") + "→" + (c[n].k === "ref" ? "基準点" : "目標点"));
+    [["lx", "ローカルX"], ["ly", "ローカルY"], ["x", "正規X"], ["y", "正規Y"], ["h", "標高"]].forEach(([k, nm]) => {
+      const o = num(b[n][k]), v = num(c[n][k]);
+      if (o == null && v == null) return;
+      if (o == null) t.push(nm + " 追加"); else if (v == null) t.push(nm + " 削除");
+      else if (Math.abs(o - v) > 0.0005) t.push(nm + " " + (v - o >= 0 ? "+" : "") + (v - o).toFixed(3));
+    });
+    if (t.length) chg.push({ n, t });
+  });
+  return { add, del, chg };
+}
+
+/* ---------- 入力・貼り付け ---------- */
+document.addEventListener("input", e => {
+  const el = e.target;
+  if (el.id === "siteName") { D.site = el.value; save(); check(); return; }
+  if (el.id === "author") { D.author = el.value; save(); return; }
+  if (el.dataset.r == null) return;
+  const r = D.rows[+el.dataset.r], c = COLS[+el.dataset.c];
+  r[c.k] = el.value; save(); clearTimeout(check.t); check.t = setTimeout(check, 150);
+});
+document.addEventListener("change", e => {
+  const el = e.target; if (el.dataset.r == null) return;
+  const r = D.rows[+el.dataset.r], c = COLS[+el.dataset.c];
+  if (c.k === "k") r.k = el.value;
+  else if (NUMK.includes(c.k)) { const v = normNum(el.value); if (v !== el.value) { el.value = v; r[c.k] = v; } }
+  else r[c.k] = el.value.trim();
+  save(); check();
+});
+document.addEventListener("keydown", e => {
+  const el = e.target; if (e.key !== "Enter" || el.dataset.r == null || e.isComposing) return;
+  e.preventDefault();
+  const i = +el.dataset.r + (e.shiftKey ? -1 : 1), j = +el.dataset.c;
+  if (i < 0) return;
+  if (i >= D.rows.length) { D.rows.push(blankRow()); renderGrid(); }
+  const n = cell(i, j); if (n) { n.focus(); if (n.select) n.select(); }
+});
+document.addEventListener("paste", e => {
+  const el = e.target; if (el.dataset.r == null) return;
+  const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+  if (!/[\t\n]/.test(text.replace(/\r?\n$/, ""))) return;   // 1つのセルならふつうに貼る
+  e.preventDefault();
+  let lines = text.replace(/\r/g, "").split("\n"); if (lines[lines.length - 1] === "") lines.pop();
+  let grid = lines.map(l => l.split("\t"));
+  if (grid.length && grid[0].some(v => /点名|種別|^X$|^Y$|座標|標高/.test(v.trim())) && !grid[0].some(v => num(normNum(v)) != null)) grid = grid.slice(1);
+  const r0 = +el.dataset.r, c0 = +el.dataset.c;
+  grid.forEach((cells, a) => {
+    const i = r0 + a; while (D.rows.length <= i) D.rows.push(blankRow());
+    cells.forEach((v, b) => { const c = COLS[c0 + b]; if (!c) return; D.rows[i][c.k] = c.k === "k" ? kindOf(v) : c.k === "n" ? v.trim() : normNum(v); });
+  });
+  save(); renderGrid(); toast(grid.length + " 行を貼り付けました");
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-del]");
+  if (b) { const i = +b.dataset.del; D.rows.splice(i, 1); if (D.rows.length < 5) D.rows.push(blankRow()); save(); renderGrid(); return; }
+  const g = e.target.closest("[data-go]");
+  if (g && +g.dataset.go >= 0) { const j = Math.max(0, COLS.findIndex(c => c.k === g.dataset.k)); const el = cell(+g.dataset.go, j); if (el) { el.focus(); el.scrollIntoView({ block: "center" }); } return; }
+  if (g) { $("#siteName").focus(); return; }
+  if (e.target.id === "bExport") doExport();
+});
+$("#bAdd").onclick = () => { for (let i = 0; i < 10; i++) D.rows.push(blankRow()); save(); renderGrid(); };
+$("#bClear").onclick = async () => {
+  const r = await modal("新しく作りますか？", "<p>いまの表の内容を消して、空の表にします。必要なら先に書き出してください。</p>", [{ label: "消して新しく作る", value: "ok", pri: true }, { label: "やめる", value: null }]);
+  if (r.v !== "ok") return;
+  D = { site: "", author: D.author, rows: Array.from({ length: 20 }, blankRow), base: null, baseName: "" }; save(); fill();
+};
+$("#bCopyHead").onclick = async () => {
+  const t = COLS.map(c => (c.sub && c.sub !== "なくてもよい" ? c.sub : "") + c.t).join("\t");
+  try { await navigator.clipboard.writeText(t); toast("見出しをコピーしました。Excelの1行目に貼り付けてください"); } catch (e) { toast("コピーできませんでした：" + t); }
+};
+
+/* ---------- ファイル ---------- */
+async function readText(file) {
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^﻿/, ""); } catch (e) { return new TextDecoder("shift_jis").decode(buf); }
+}
+function packPoints(rows) { return rows.filter(used).map(r => ({ n: r.n.trim(), k: r.k === "ref" ? "ref" : "tgt", lx: r.lx.trim(), ly: r.ly.trim(), x: r.x.trim(), y: r.y.trim(), h: String(r.h).trim() })); }
+$("#bOpen").onclick = () => $("#fOpen").click();
+$("#bCompare").onclick = () => $("#fCompare").click();
+$("#fOpen").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const text = await readText(f);
+  if (/^\s*\{/.test(text)) {
+    let d; try { d = JSON.parse(text); } catch (x) { toast("このファイルは読み込めません"); return; }
+    if (!d || d.app !== "sokuryo-kanri" || d.kind !== "points" || !Array.isArray(d.points)) { toast("このページで書き出した座標ファイルではありません"); return; }
+    const rows = d.points.map(p => ({ n: String(p.n ?? ""), k: p.k === "ref" ? "ref" : "tgt", lx: String(p.lx ?? ""), ly: String(p.ly ?? ""), x: String(p.x ?? ""), y: String(p.y ?? ""), h: String(p.h ?? "") }));
+    while (rows.length < 20) rows.push(blankRow());
+    D = { site: String(d.site || ""), author: String(d.author || D.author || ""), rows, base: packPoints(rows), baseName: f.name };
+    save(); fill(); toast("開きました。変えた点は「前回との差」に出ます"); return;
+  }
+  /* CSV・SIMA */
+  const isSima = /^\s*A01,/m.test(text);
+  const list = [];
+  text.split(/\r?\n/).forEach(l => {
+    if (isSima) { const c = l.split(","); if (c[0].trim() === "A01" && num(normNum(c[3])) != null) list.push([c[2], c[3], c[4], c[5] || ""]); return; }
+    let c = l.split(/\t|,/).map(s => s.trim().replace(/^"(.*)"$/, "$1").trim());
+    while (c.length && c[c.length - 1] === "") c.pop();
+    if (c.length >= 4 && num(normNum(c[0])) != null && num(normNum(c[1])) == null && num(normNum(c[2])) != null) c = c.slice(1);
+    if (c.length >= 3 && c[0] && num(normNum(c[1])) != null && num(normNum(c[2])) != null) list.push([c[0], c[1], c[2], c[3] || ""]);
+  });
+  if (!list.length) { toast("座標の行が見つかりませんでした（点名・X・Y の順の CSV か、SIMA の A01 行）"); return; }
+  const r = await modal((isSima ? "SIMA" : "CSV") + " から " + list.length + " 点を読み込みます",
+    '<p>どちらの座標として入れますか？</p><div class="row2"><label><input type="radio" name="sys" value="local"' + (isSima ? "" : " checked") + '> ローカル（図面）</label><label><input type="radio" name="sys" value="std"' + (isSima ? " checked" : "") + '> 正規（平面直角）</label></div>' +
+    '<p>種別</p><div class="row2"><label><input type="radio" name="k" value="tgt" checked> 目標点</label><label><input type="radio" name="k" value="ref"> 基準点</label></div><p class="hint">同じ点名の行があれば、その行の座標を上書きします。</p>',
+    [{ label: "読み込む", value: "ok", pri: true }, { label: "やめる", value: null }]);
+  if (r.v !== "ok") return;
+  const sys = r.form.sys || "local", k = r.form.k || "tgt";
+  list.forEach(([n, x, y, h]) => {
+    n = n.trim();
+    let row = D.rows.find(q => q.n.trim() === n);
+    if (!row) { row = D.rows.find(q => !used(q)); if (!row) { row = blankRow(); D.rows.push(row); } row.n = n; row.k = k; }
+    if (sys === "local") { row.lx = normNum(x); row.ly = normNum(y); } else { row.x = normNum(x); row.y = normNum(y); }
+    if (num(normNum(h)) != null) row.h = normNum(h);
+  });
+  save(); renderGrid(); toast(list.length + " 点を読み込みました");
+};
+$("#fCompare").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let d; try { d = JSON.parse(await readText(f)); } catch (x) { toast("このファイルは読み込めません"); return; }
+  if (!d || d.app !== "sokuryo-kanri" || d.kind !== "points") { toast("このページで書き出した座標ファイルを選んでください"); return; }
+  D.base = d.points.map(p => ({ n: String(p.n ?? ""), k: p.k, lx: String(p.lx ?? ""), ly: String(p.ly ?? ""), x: String(p.x ?? ""), y: String(p.y ?? ""), h: String(p.h ?? "") }));
+  D.baseName = f.name; save(); check();
+  if (d.site && D.site.trim() && String(d.site).trim() !== D.site.trim()) toast("現場名が違うファイルです（" + d.site + "）");
+};
+async function doExport() {
+  check();
+  if (check.E.length) return;
+  if (check.W.length) {
+    const r = await modal("注意が " + check.W.length + " 件あります", '<p>このまま書き出してよいか確認してください。</p><ul>' + check.W.map(w => '<li>' + (w.i >= 0 ? (w.i + 1) + "行目 " : "") + esc(w.t) + '</li>').join("") + '</ul>',
+      [{ label: "このまま書き出す", value: "ok", pri: true }, { label: "戻って直す", value: null }]);
+    if (r.v !== "ok") return;
+  }
+  const points = packPoints(D.rows);
+  const pack = { app: "sokuryo-kanri", kind: "points", schema: 1, tool: "座標データ作成 " + PCVER, site: D.site.trim(), author: D.author.trim(), made: new Date().toISOString(), points };
+  const name = D.site.trim().replace(/[\\/:*?"<>|]/g, "_").slice(0, 40) + "_座標_" + ymd() + ".json";
+  const u = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 1)], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 1500);
+  D.base = points; D.baseName = name + "（書き出し済み）"; save(); check();
+  modal("書き出しました", "<p><b>" + esc(name) + "</b>（" + points.length + " 点）</p><p>このファイルをチャットやメールでスマホに送り、スマホで「ファイルに保存」してから、アプリの現場一覧で <b>ファイルを読み込む</b> を押して選んでください。</p><p class=\"hint\">次に直したときは、ここからの変化が「前回との差」に出ます。</p>", [{ label: "閉じる", value: "ok", pri: true }]);
+}
+function fill() { $("#siteName").value = D.site; $("#author").value = D.author; renderGrid(); }
+load(); fill();
+</script>
+</body>
+</html>

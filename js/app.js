@@ -6,7 +6,7 @@
 const APP = {
   name: "地質調査用測量管理アプリ",
   short: "測量管理",
-  ver: "0.2.0",               // 更新したら sw.js の VERSION も同じ値に
+  ver: "0.3.0",               // 更新したら sw.js の VERSION も同じ値に
   key: "sokuryo-kanri:v1",
   uiKey: "sokuryo-kanri:ui"
 };
@@ -288,7 +288,7 @@ function vHomeList() {
   const ago = daysAgo(DB.lastBackup);
   let h = '<div class="bk"><div><b>データはこのスマホの中だけに保存されています</b><small>' +
     (DB.lastBackup ? 'すべての現場の最後のバックアップ：' + fmtDay(DB.lastBackup) + '（' + (ago === 0 ? "今日" : ago + "日前") + '）' : 'まだバックアップしていません') +
-    '</small></div><div class="btnrow"><button class="btn btn--sm btn--pri" data-act="backupall"' + (DB.sites.length ? "" : " disabled") + '>すべての現場をバックアップ</button><button class="btn btn--sm" data-act="restore">バックアップを読み込む</button></div></div>';
+    '</small></div><div class="btnrow"><button class="btn btn--sm btn--pri" data-act="backupall"' + (DB.sites.length ? "" : " disabled") + '>すべての現場をバックアップ</button><button class="btn btn--sm" data-act="restore">ファイルを読み込む</button></div></div>';
   if (!DB.sites.length) {
     h += '<section class="card"><div class="empty"><b>まだ現場がありません</b>右上の「＋ 新しい現場」か、下のボタンで作ります。<br>はじめての方は、上の「使うにあたって」を読んでください。</div><button class="btn btn--pri newsite" data-act="newsite">＋ 新しい現場をつくる</button></section>';
     return h;
@@ -390,7 +390,12 @@ function vIntro() {
     '<p class="note">追加したアイコン（名前は「' + APP.short + '」）から開くと、アプリのように全画面で使えます。</p></section>' +
     '<section class="card"><div class="card__hd"><b>バックアップと読み込み</b></div><ul class="ilist">' +
     '<li><b>バックアップ</b>：現場一覧の <span class="kbd">すべての現場をバックアップ</span>、または現場の中の <span class="kbd">出力</span> → <span class="kbd">現場のバックアップ</span>。共有画面が開くので、チャットやメールで自分あてに送るか、ファイルに保存します。</li>' +
-    '<li><b>読み込み</b>：現場一覧の <span class="kbd">バックアップを読み込む</span> で、保存しておいたファイルを選びます。機種変更のときもこの方法で移します。</li></ul></section>' +
+    '<li><b>読み込み</b>：現場一覧の <span class="kbd">ファイルを読み込む</span> で、保存しておいたファイルを選びます。機種変更のときもこの方法で移します。</li></ul></section>' +
+    '<section class="card"><div class="card__hd"><b>PCで座標を準備する</b></div><ul class="ilist">' +
+    '<li>PCのブラウザで、アプリのアドレスの最後を <span class="kbd">pc.html</span> にしたページ（座標データ作成）を開きます。</li>' +
+    '<li>現場名を入れ、決まった列の表に座標を入力・Excelから貼り付けます。エラー（点名の重複、数字でない値、XとYの片方だけ など）があると書き出せません。座標の取り違えの疑いや、前回からの変化も確認できます。</li>' +
+    '<li>書き出したファイルをチャットやメールでスマホに送り、スマホで「ファイルに保存」してから、現場一覧の <span class="kbd">ファイルを読み込む</span> で選びます。</li>' +
+    '<li>同じ名前の現場があればそこに入り（同じ点名は座標を上書き、ファイルにない点は残す）、なければ新しい現場を作ります。</li></ul></section>' +
     '<section class="card"><div class="card__hd"><b>計算の決まり</b></div><ul class="ilist">' +
     '<li>水準は器高式。器械高 ＝ 地盤高 ＋ 後視、地盤高 ＝ 器械高 － 前視（中間視）。</li>' +
     '<li>座標は <b>X が北、Y が東</b>（測量座標）。方向角は X（北）から右回り。水平角は後視を 0° にした右回りで、「度.分秒」で入れます（304.0150 → 304°01′50″）。</li>' +
@@ -464,7 +469,7 @@ function vGuide() {
     }], "<b>ヒント</b>　数字の欄で改行（次へ）を押すと、次の入力欄に移ります。距離を入れなくても断面図は等間隔で描けます。すべての点に区間距離（前の点からの距離）を入れると、実際の距離で描きます。") +
     gsec("pts", "座標", "現場の点の一覧です。杭打ち・トラバース・GPSのどれからも同じ点を使います。", [{
       mini: [["hd"], ["ctx", { t: "現場の点 12 点" }], ["chips", { opts: ["すべて", "基準点", "目標点", "仮杭"] }, 1], ["tbl", { t: "ローカル／正規", n: 5 }, 2], ["btns", { a: "＋点を追加", b: "貼り付け", cb: "wh" }, 3], ["card", { t: "まとめて変換", lines: 1 }, 4], ["tabs", { on: 4 }]],
-      items: ["種類で<b>絞り込む</b>", "1つの点に<b>ローカル座標</b>（図面・現地で組んだ座標）と<b>正規座標</b>（平面直角・GPS）を並べて持つ。行を押すと直せる。青い数字はローカルから変換した値", "<b>点を追加</b>・<b>Excelから貼り付け</b>（点名・X・Y・標高の順）・<b>CSV・SIMAを読み込む</b>。同じ名前の点は座標を上書き", "両方の座標がある基準点が2点以上あれば、ローカルだけの点を<b>まとめて正規に変換</b>"]
+      items: ["種類で<b>絞り込む</b>", "1つの点に<b>ローカル座標</b>（図面・現地で組んだ座標）と<b>正規座標</b>（平面直角・GPS）を並べて持つ。行を押すと直せる。青い数字はローカルから変換した値", "<b>点を追加</b>・<b>Excelから貼り付け</b>（点名・X・Y・標高の順）・<b>CSV・SIMAを読み込む</b>。同じ名前の点は座標を上書き。PCの「座標データ作成」で作ったファイルは、現場一覧の <b>ファイルを読み込む</b> から", "両方の座標がある基準点が2点以上あれば、ローカルだけの点を<b>まとめて正規に変換</b>"]
     }], "<b>ヒント</b>　杭打ちで使う点は「目標点」、器械点や後視点にする点は「基準点」にします。座標がマイナスのときは <b>±</b> を押します。") +
     gsec("stake", "杭打ち（逆トラ）", "「杭打ち」で目標点の角度と距離を見て、見通しが悪いときは「据え付け」で仮杭に盛り替えます。", [{
       cap: "杭打ちの画面", mini: [["hd"], ["ctx", { t: "据え付け 2　器械点 K-1　後視 マンホール大" }, 1], ["seg", { opts: ["据え付け", "杭打ち"], on: 1 }, 2], ["list", { rows: [["A-1", "53°06′55″"], ["A-4", "44°10′45″"], ["G-1", "19°08′21″"]] }, 3], ["fig", { svg: SVG_STAKE }, 4], ["tabs", { on: 2 }]],
@@ -780,7 +785,8 @@ async function backupAll() {
 async function restoreFile(file) {
   let d;
   try { d = JSON.parse(await file.text()); } catch (e) { toast("このファイルは読み込めません（JSONではありません）"); return; }
-  if (!d || d.app !== "sokuryo-kanri") { toast("このアプリのバックアップではありません"); return; }
+  if (!d || d.app !== "sokuryo-kanri") { toast("このアプリのファイルではありません"); return; }
+  if (d.kind === "points") { importPack(d); return; }
   const incoming = d.kind === "site" && d.site ? [normSite(d.site)] : (Array.isArray(d.sites) ? d.sites.map(normSite) : []);
   if (!incoming.length) { toast("読み込める現場がありません"); return; }
   const names = incoming.slice(0, 5).map(s => esc(s.name)).join("、") + (incoming.length > 5 ? " ほか" : "");
@@ -811,8 +817,36 @@ async function createSite() {
   S.levelView = "book";
   openSite(s.id);
 }
-function openSite(id) {
-  S.view = "site"; S.siteId = id; S.sheet = null; S.tab = "level";
+/* PCの「座標データ作成」で書き出したファイル：現場名が同じ現場に入れる。なければ新しく作る */
+async function importPack(d) {
+  const name = str(d.site).trim(), pts = normPoints(d.points).filter(p => p.n.trim());
+  if (!name || !pts.length) { toast("座標ファイルの中身が空です"); return; }
+  let s = DB.sites.find(x => x.name.trim() === name);
+  const K = ["lx", "ly", "x", "y", "h"];
+  let add = 0, same = 0, chg = 0;
+  pts.forEach(p => {
+    const e = s && s.points.find(q => q.n.trim() === p.n.trim());
+    if (!e) add++;
+    else { same++; if (e.k !== p.k || K.some(k => p[k].trim() && (num(e[k]) == null || Math.abs(num(e[k]) - num(p[k])) > 0.0005))) chg++; }
+  });
+  const made = Date.parse(d.made);
+  const info = (Number.isFinite(made) ? "<br><small>作成 " + fmtStamp(made) + (d.author ? "（" + esc(d.author) + "）" : "") + "</small>" : "");
+  const body = s ? "現場「" + esc(name) + "」に " + pts.length + " 点を取り込みます。<br>新しい点 " + add + "・同じ名前の点 " + same + "（うち座標や種別が変わる点 " + chg + "）。<br>この現場にあってファイルにない点は、そのまま残します。" + info
+    : "新しい現場「" + esc(name) + "」を作って、" + pts.length + " 点を取り込みます。" + info;
+  const r = await dialog({ title: "座標ファイルを読み込みます", body, buttons: [{ label: "取り込む", value: "ok", kind: "pri" }, { label: "やめる", value: null }] });
+  if (r.btn !== "ok") return;
+  if (!s) { s = newSite(name); DB.sites.push(s); }
+  pts.forEach(p => {
+    const e = s.points.find(q => q.n.trim() === p.n.trim());
+    if (!e) s.points.push(newPoint({ n: p.n.trim(), k: p.k, lx: p.lx, ly: p.ly, x: p.x, y: p.y, h: p.h, src: "PCファイル" }));
+    else { e.k = p.k; K.forEach(k => { if (p[k].trim()) e[k] = p[k]; }); e.src = "PCファイル"; }
+  });
+  touch(s); writeNow(); askPersist();
+  openSite(s.id, "pts");
+  toast(pts.length + " 点を取り込みました");
+}
+function openSite(id, tab) {
+  S.view = "site"; S.siteId = id; S.sheet = null; S.tab = tab || "level";
   try { history.pushState({ v: "site" }, ""); } catch (e) {}
   render();
 }
