@@ -6,7 +6,7 @@
 const APP = {
   name: "地質調査用測量管理アプリ",
   short: "測量管理",
-  ver: "0.4.0",               // 更新したら sw.js の VERSION も同じ値に
+  ver: "0.4.1",               // 更新したら sw.js の VERSION も同じ値に
   key: "sokuryo-kanri:v1",
   uiKey: "sokuryo-kanri:ui"
 };
@@ -534,7 +534,7 @@ function vGuide() {
     gsec("out", "出力と共有", "出力は、スマホの共有画面からそのまま送ります。", [{
       mini: [["hd", {}, 1], ["gap"], ["list", { rows: [["観測記録", "PDF"], ["処理用", "CSV"], ["座標", "SIM"], ["バックアップ", "JSON"]] }, 2], ["gap"], ["share", {}, 3], ["gap"]],
       items: ["右上の<b>出力</b>を押す。出せるものは画面（水準・トラバースなど）ごとに変わる", "<b>PDF</b>は観測記録（表と図）、<b>CSV</b>はデータ処理用、<b>SIMA</b>は座標（GPS・座標の画面）、<b>バックアップ</b>は現場の全データ", "すぐに<b>共有画面</b>が開く。チャット・メール・ファイルに保存など、送り先を選ぶ"]
-    }], "<b>ファイル名</b>　「現場名_種類_日付」で自動で付きます（例：A地区造成_杭打ち一覧_" + ymd() + ".pdf）。共有画面が使えないブラウザでは、ファイルとして保存します。");
+    }], "<b>ファイル名</b>　「種類_現場名_日付」で自動で付きます（例：水準測量野帳_A地区造成_" + ymd() + ".pdf）。共有画面が使えないブラウザでは、ファイルとして保存します。");
 }
 
 /* ---------- 画面：出力シート・現場メニュー ---------- */
@@ -666,158 +666,49 @@ function levelCSV(s) {
       lines.push([q(L.name), r.no, q(r.name)].concat(dist ? [q(r.d), r.ch == null ? "" : r.ch] : [], [q(r.bs), q(r.is), q(r.fs), r.ih == null ? "" : r.ih.toFixed(3), r.gh == null ? "" : r.gh.toFixed(3)], note ? [q(r.note)] : []).join(","));
     });
   });
-  return new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  return new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
 }
 
-/* ---------- PDF（ページを画像にして自前でPDFに詰める。日本語フォントの埋め込み不要） ---------- */
-function makePdf(pages) {
-  const PW = 595.28, PH = 841.89;
-  const enc = new TextEncoder(), chunks = [], offs = [];
-  let len = 0;
-  const push = x => { const b = typeof x === "string" ? enc.encode(x) : x; chunks.push(b); len += b.length; };
-  const obj = (id, body) => { offs[id] = len; push(id + " 0 obj\n" + body + "\nendobj\n"); };
-  push("%PDF-1.4\n"); push(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
-  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
-  obj(2, "<< /Type /Pages /Kids [" + pages.map((_, i) => (3 + i * 3) + " 0 R").join(" ") + "] /Count " + pages.length + " >>");
-  pages.forEach((p, i) => {
-    const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2;
-    obj(pid, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources << /XObject << /Im" + i + " " + iid + " 0 R >> >> /Contents " + cid + " 0 R >>");
-    const cs = "q " + PW + " 0 0 " + PH + " 0 0 cm /Im" + i + " Do Q";
-    obj(cid, "<< /Length " + cs.length + " >>\nstream\n" + cs + "\nendstream");
-    offs[iid] = len;
-    push(iid + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + p.w + " /Height " + p.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + p.jpeg.length + " >>\nstream\n");
-    push(p.jpeg); push("\nendstream\nendobj\n");
-  });
-  const total = 3 + pages.length * 3, xref = len;
-  let x = "xref\n0 " + total + "\n0000000000 65535 f \n";
-  for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, "0") + " 00000 n \n";
-  push(x + "trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
-  return new Blob(chunks, { type: "application/pdf" });
-}
-function newPage() {
-  const cv = document.createElement("canvas"); cv.width = 1240; cv.height = 1754;
-  const ctx = cv.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.textBaseline = "middle";
-  return { cv, ctx };
-}
-function toJpeg(cv) {
-  return new Promise((res, rej) => cv.toBlob(b => {
-    if (!b) { rej(new Error("画像にできませんでした")); return; }
-    b.arrayBuffer().then(a => res({ jpeg: new Uint8Array(a), w: cv.width, h: cv.height }), rej);
-  }, "image/jpeg", 0.9));
-}
-function svgImage(svg) {
-  return new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
-}
-function fitText(ctx, t, w) {
-  t = String(t ?? "");
-  if (ctx.measureText(t).width <= w) return t;
-  while (t.length > 1 && ctx.measureText(t + "…").width > w) t = t.slice(0, -1);
-  return t + "…";
-}
-function pdfHead(ctx, s, L, title, M, W) {
-  ctx.fillStyle = "#000"; ctx.textAlign = "left";
-  ctx.font = "700 40px " + SANS; ctx.fillText(title, M, M + 26);
-  ctx.font = "400 18px " + SANS; ctx.fillStyle = "#444"; ctx.fillText(APP.name, M, M + 70);
-  ctx.textAlign = "right"; ctx.fillStyle = "#000"; ctx.font = "400 21px " + SANS;
-  const rx = W - M;
-  ctx.fillText(fitText(ctx, "現場名　" + s.name, 560), rx, M + 8);
-  ctx.fillText("観測日　" + (fmtJDate(L.date) || "　　　　"), rx, M + 40);
-  ctx.fillText(fitText(ctx, "観測者　" + (L.observer || "　　　　　"), 560), rx, M + 72);
-  ctx.fillRect(M, M + 98, W - 2 * M, 3);
-}
-function pdfFoot(ctx, note, p, n, M, W, H) {
-  ctx.font = "400 17px " + SANS; ctx.fillStyle = "#333"; ctx.textAlign = "left";
-  if (note) ctx.fillText(note, M, H - M - 30);
-  ctx.fillText("作成 " + fmtStamp(Date.now()), M, H - M);
-  ctx.textAlign = "right"; ctx.fillText(p + " / " + n, W - M, H - M);
-}
+/* ---------- 水準の PDF（文字埋め込み型。作り方は pdf.js） ---------- */
 async function levelPdf(s) {
-  const W = 1240, H = 1754, M = 76;
-  const jobs = [];
-  s.levels.forEach(L => { if (L.rows.length || num(L.start.gh) != null) jobs.push(L); });
+  const doc = new PdfDoc("水準測量野帳 " + s.name), notes = [];
+  const jobs = s.levels.filter(L => L.rows.length || num(L.start.gh) != null);
   if (!jobs.length) jobs.push(curLevel(s));
-  const TOP = M + 128, TH = 48, RH = 40, FOOT = 90, per = Math.floor((H - M - FOOT - TOP - TH) / RH);
-  const tables = [];
-  jobs.forEach(L => { const rows = bookRows(L, levCalc(L)); for (let i = 0; i < rows.length; i += per) tables.push({ L, rows: rows.slice(i, i + per) }); });
-  const secs = profileSecs(s), pall = [].concat(...secs.map(x => x.pd.pts)), hasProf = pall.length >= 2;
-  const total = tables.length + (hasProf ? 1 : 0), pages = [];
-  for (let p = 0; p < tables.length; p++) pages.push(await levelTablePage(s, tables[p].L, tables[p].rows, p + 1, total));
-  if (hasProf) pages.push(await levelProfPage(s, secs, total));
-  return makePdf(pages);
-}
-async function levelTablePage(s, L, rows, pno, total) {
-  const W = 1240, H = 1754, M = 76;
-  const cols = [{ k: "name", t: "測点", w: 1.7, al: "l" }];
-  if (L.opts.dist) cols.push({ k: "d", t: "区間距離", w: 1.1 });
-  cols.push({ k: "bs", t: "後視 B.S." }, { k: "is", t: "中間視 I.S." }, { k: "fs", t: "前視 F.S." }, { k: "ih", t: "器械高 I.H." }, { k: "gh", t: "地盤高 G.H." });
-  if (L.opts.note) cols.push({ k: "note", t: "備考", w: 1.9, al: "l" });
-  cols.forEach(cl => cl.w = cl.w || 1.15);
-  const tw = cols.reduce((a, cl) => a + cl.w, 0);
-  let x = M; cols.forEach(cl => { cl.x = x; cl.px = (W - 2 * M) * cl.w / tw; x += cl.px; });
-  const TOP = M + 128, TH = 48, RH = 40, FOOT = 90;
-  const formula = "器械高 I.H. ＝ 地盤高 G.H. ＋ 後視 B.S.　／　地盤高 G.H. ＝ 器械高 I.H. － 前視・中間視　（単位：m）";
-  {
-    const { cv, ctx } = newPage();
-    pdfHead(ctx, s, L, "水準測量野帳（器高式）" + (s.levels.length > 1 ? "　" + L.name : ""), M, W);
-    let y = TOP;
-    ctx.fillStyle = "#E8EDEA"; ctx.fillRect(M, y, W - 2 * M, TH);
-    ctx.fillStyle = "#000"; ctx.font = "700 18px " + SANS; ctx.textAlign = "center";
-    cols.forEach(cl => ctx.fillText(fitText(ctx, cl.t, cl.px - 8), cl.x + cl.px / 2, y + TH / 2));
-    const y0 = y; y += TH;
-    rows.forEach(r => {
-      if (r.kind === "g") {
-        ctx.fillStyle = "#DCE5E0"; ctx.fillRect(M, y, W - 2 * M, RH);
-        ctx.fillStyle = "#000"; ctx.font = "700 19px " + SANS; ctx.textAlign = "left";
-        ctx.fillText("器械点 " + r.no + "　　器械高 I.H. ＝ " + f3(r.ih) + " m", M + 12, y + RH / 2);
-      } else {
-        if (r.tp) { ctx.fillStyle = "#F6EDEC"; ctx.fillRect(M, y, W - 2 * M, RH); }
-        ctx.fillStyle = "#000";
-        cols.forEach(cl => {
-          let v = r[cl.k];
-          if (cl.k === "ih" || cl.k === "gh") v = v == null ? "" : v.toFixed(3);
-          if (cl.al === "l") { ctx.font = (cl.k === "name" ? "700 " : "400 ") + "20px " + SANS; ctx.textAlign = "left"; ctx.fillText(fitText(ctx, v, cl.px - 16), cl.x + 8, y + RH / 2); }
-          else { ctx.font = "500 20px " + MONO; ctx.textAlign = "right"; ctx.fillText(fitText(ctx, v, cl.px - 16), cl.x + cl.px - 8, y + RH / 2); }
-        });
-      }
-      ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(M, y + RH); ctx.lineTo(W - M, y + RH); ctx.stroke();
-      if (r.kind !== "g") { cols.slice(1).forEach(cl => { ctx.beginPath(); ctx.moveTo(cl.x, y); ctx.lineTo(cl.x, y + RH); ctx.stroke(); }); }
-      y += RH;
+  const formula = "器械高 I.H. ＝ 地盤高 G.H. ＋ 後視 B.S.　／　地盤高 G.H. ＝ 器械高 I.H. － 前視・中間視（単位：m）";
+  jobs.forEach(L => {
+    const cols = [{ k: "name", t: "測点", w: 1.7, al: "l" }];
+    if (L.opts.dist) cols.push({ k: "d", t: "区間距離", w: 1.1 });
+    cols.push({ k: "bs", t: "後視 B.S.", w: 1.15 }, { k: "is", t: "中間視 I.S.", w: 1.15 }, { k: "fs", t: "前視 F.S.", w: 1.15 }, { k: "ih", t: "器械高 I.H.", w: 1.15 }, { k: "gh", t: "地盤高 G.H.", w: 1.15 });
+    if (L.opts.note) cols.push({ k: "note", t: "備考", w: 1.9, al: "l" });
+    const rows = bookRows(L, levCalc(L)).map(r => r.kind === "g"
+      ? { kind: "g", text: "器械点 " + r.no + "　　器械高 I.H. ＝ " + f3(r.ih) + " m" }
+      : { kind: "r", name: r.name, d: r.d, bs: r.bs, is: r.is, fs: r.fs, ih: r.ih == null ? "" : r.ih.toFixed(3), gh: r.gh == null ? "" : r.gh.toFixed(3), note: r.note, tint: r.tp ? "#F6EDEC" : null, red: r.tp });
+    const meta = [["現場名", s.name], ["路線", L.name + "（既知点 " + (L.start.name || "—") + "）"], ["観測日", fmtJDate(L.date)], ["観測者", L.observer]];
+    pdfTablePages(doc, pg => pdfHeader(pg, "水準測量野帳（器高式）", s.levels.length > 1 ? L.name : "", meta), cols, rows, notes, formula);
+  });
+  const secs = profileSecs(s), multi = secs.length > 1;
+  if ([].concat(...secs.map(x => x.pd.pts)).length >= 2) {
+    const meta = [["現場名", s.name], ["路線", secs.map(x => x.L.name + "（" + [x.L.start.name || "—", fmtJDate(x.L.date), x.L.observer].filter(Boolean).join("・") + "）").join("　")]];
+    const anyDist = secs.some(x => x.pd.dist);
+    const note = (multi ? "路線ごとに区切って表示（標高の目盛りは共通）。" : "") + (anyDist ? "横軸は区間距離を足し上げた距離（既知点が 0 m）、距離のない路線は等間隔。" : "点は観測順に等間隔（距離は反映していません）。") + "黒い四角は既知点、赤は盛り替え点。";
+    const fw = PDF_W - 2 * PDF_M;
+    pdfFigurePage(doc, pg => pdfHeader(pg, "水準測量 縦断面図", "", meta), profileMulti(secs, 1088, 720, 2.4), fw * 720 / 1088, "", notes, note, (pg, y) => {
+      pg.text("各点の標高", PDF_M, y, { size: 11, bold: true }); y += 16;
+      const items = [].concat(...secs.map(x => (multi ? [{ head: x.name }] : []).concat(x.pd.pts.map(p => ({ p, dist: x.pd.dist })))));
+      const colW = fw / 3, maxRows = Math.max(1, Math.floor((PDF_H - PDF_M - 50 - y) / 13));
+      items.slice(0, maxRows * 3).forEach((it, i) => {
+        const cx = PDF_M + Math.floor(i / maxRows) * colW, cy = y + (i % maxRows) * 13;
+        if (it.head) { pg.textFit(it.head, cx, cy, colW - 10, { size: 9, bold: true, color: "#1D4636" }); return; }
+        const p = it.p, col = p.kind === "tp" ? "#B3271E" : "#000";
+        pg.textFit(p.n + (p.kind === "bm" ? "（既知点）" : ""), cx, cy, colW * 0.5, { size: 9, bold: true, color: col });
+        if (it.dist) pg.text(p.ch + "m", cx + colW * 0.68, cy, { size: 8.5, align: "right", color: "#555" });
+        pg.text(p.gh.toFixed(3), cx + colW - 12, cy, { size: 9.5, align: "right", color: col });
+      });
+      if (items.length > maxRows * 3) pg.text("ほか " + (items.length - maxRows * 3) + " 件（野帳の表を参照）", PDF_M, PDF_H - PDF_M - 40, { size: 8, color: "#555" });
     });
-    ctx.lineWidth = 1.6; ctx.strokeRect(M, y0, W - 2 * M, y - y0);
-    ctx.lineWidth = 1; ctx.beginPath(); cols.slice(1).forEach(cl => { ctx.moveTo(cl.x, y0); ctx.lineTo(cl.x, y0 + TH); }); ctx.moveTo(M, y0 + TH); ctx.lineTo(W - M, y0 + TH); ctx.stroke();
-    pdfFoot(ctx, formula, pno, total, M, W, H);
-    return toJpeg(cv);
   }
-}
-async function levelProfPage(s, secs, total) {
-  const W = 1240, H = 1754, M = 76, TOP = M + 128, FOOT = 90;
-  const L = secs.length === 1 ? secs[0].L : curLevel(s), multi = secs.length > 1;
-  const pts = [].concat(...secs.map(x => (multi ? [{ head: x.L.name + "（" + (x.L.start.name || "既知点") + "）" }] : []).concat(x.pd.pts.map(p => Object.assign({ dist: x.pd.dist }, p)))));
-  const anyDist = secs.some(x => x.pd.dist);
-  {
-    const { cv, ctx } = newPage();
-    pdfHead(ctx, s, L, "水準測量 縦断面図", M, W);
-    const fw = W - 2 * M, fh = 720;
-    try { const img = await svgImage(profileMulti(secs, fw, fh, 2.4)); ctx.drawImage(img, M, TOP, fw, fh); }
-    catch (e) { ctx.font = "400 22px " + SANS; ctx.fillStyle = "#B3271E"; ctx.textAlign = "left"; ctx.fillText("この端末では断面図を描けませんでした。", M, TOP + 40); }
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 1.2; ctx.strokeRect(M, TOP, fw, fh);
-    let y = TOP + fh + 40;
-    ctx.fillStyle = "#000"; ctx.textAlign = "left"; ctx.font = "700 22px " + SANS; ctx.fillText("各点の標高", M, y); y += 30;
-    const colW = (W - 2 * M) / 3, maxRows = Math.floor((H - M - FOOT - y) / 34);
-    ctx.font = "400 19px " + SANS;
-    pts.slice(0, maxRows * 3).forEach((pt, i) => {
-      const cx = M + Math.floor(i / maxRows) * colW, cy = y + (i % maxRows) * 34 + 17;
-      if (pt.head) { ctx.fillStyle = "#1D4636"; ctx.textAlign = "left"; ctx.font = "700 19px " + SANS; ctx.fillText(fitText(ctx, pt.head, colW - 20), cx, cy); return; }
-      const red = pt.kind === "tp", pd = { dist: pt.dist };
-      ctx.fillStyle = red ? "#B3271E" : "#000"; ctx.textAlign = "left"; ctx.font = "700 19px " + SANS; ctx.fillText(fitText(ctx, pt.n + (pt.kind === "bm" ? "（既知点）" : ""), colW * (pd.dist ? 0.5 : 0.62)), cx, cy);
-      if (pd.dist) { ctx.font = "500 18px " + MONO; ctx.fillStyle = "#555"; ctx.textAlign = "right"; ctx.fillText(pt.ch + "m", cx + colW * 0.66, cy); }
-      ctx.fillStyle = red ? "#B3271E" : "#000"; ctx.textAlign = "right"; ctx.font = "600 19px " + MONO; ctx.fillText(pt.gh.toFixed(3), cx + colW - 20, cy);
-    });
-    if (pts.length > maxRows * 3) { ctx.fillStyle = "#555"; ctx.textAlign = "left"; ctx.font = "400 17px " + SANS; ctx.fillText("ほか " + (pts.length - maxRows * 3) + " 点（野帳の表を参照）", M, H - M - FOOT + 20); }
-    pdfFoot(ctx, (multi ? "路線ごとに区切って表示（標高の目盛りは共通）。" : "") + (anyDist ? "横軸は区間距離を足し上げた距離（既知点が 0 m）、距離のない路線は等間隔。" : "点は観測順に等間隔（距離は反映していません）。") + "黒い四角は既知点、赤は盛り替え点。", total, total, M, W, H);
-    return toJpeg(cv);
-  }
+  pdfFooters(doc, notes);
+  return doc.blob();
 }
 
 /* ---------- バックアップと読み込み ---------- */
@@ -831,20 +722,20 @@ async function doExport(kind) {
     if (kind === "pdf") {
       busy(true, "PDFを作成中…");
       let blob; try { blob = await levelPdf(s); } finally { busy(false); }
-      await shareFile(blob, base + "_水準野帳_" + ymd() + ".pdf");
+      await shareFile(blob, outName("水準測量野帳", s, "pdf"));
     } else if (kind === "csv") {
-      await shareFile(levelCSV(s), base + "_水準野帳_" + ymd() + ".csv");
+      await shareFile(levelCSV(s), outName("水準測量野帳", s, "csv"));
     } else if (kind === "json") {
       await backupSite(s);
     } else await geoExport(kind, s);
   } catch (e) { busy(false); toast("出力できませんでした：" + (e && e.message ? e.message : "不明なエラー")); }
 }
 async function backupSite(s) {
-  await shareFile(siteBackup(s), safeName(s.name) + "_バックアップ_" + ymd() + ".json", () => { s.lastBackup = Date.now(); save(); render(true); });
+  await shareFile(siteBackup(s), outName("バックアップ", s, "json"), () => { s.lastBackup = Date.now(); save(); render(true); });
 }
 async function backupAll() {
   if (!DB.sites.length) return;
-  await shareFile(allBackup(), "測量管理_全現場_バックアップ_" + ymd() + ".json", () => { const t = Date.now(); DB.lastBackup = t; DB.sites.forEach(s => s.lastBackup = t); save(); render(true); });
+  await shareFile(allBackup(), "バックアップ_全現場_" + ymd() + ".json", () => { const t = Date.now(); DB.lastBackup = t; DB.sites.forEach(s => s.lastBackup = t); save(); render(true); });
 }
 async function restoreFile(file) {
   let d;
@@ -1059,8 +950,10 @@ function setupSW() {
       w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) ask(w); });
     });
   }).catch(() => {});
+  /* 新しい版に切り替わったときだけ読み直す（初めて開いたときは読み直さない） */
+  const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloaded) return; reloaded = true; location.reload(); });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadController || reloaded) return; reloaded = true; location.reload(); });
 }
 
 /* ---------- キーボードが出たとき：入力欄をキーボードのすぐ上に見せる ----------

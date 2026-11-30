@@ -607,64 +607,19 @@ function simaBlob(title, list) {
 /* ---------- 汎用：CSV・PDF ---------- */
 function csvBlob(head, rows) {
   const q = v => { const s = String(v ?? ""); return /^-?\d+(\.\d+)?$/.test(s) ? s : '"' + s.replace(/"/g, '""') + '"'; };
-  return new Blob(["﻿" + [head.map(q).join(",")].concat(rows.map(r => r.map(q).join(","))).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  return new Blob(["\uFEFF" + [head.map(q).join(",")].concat(rows.map(r => r.map(q).join(","))).join("\r\n")], { type: "text/csv;charset=utf-8" });
 }
-/* 表のページ＋図のページ。rows: {kind:"g", text} または {kind:"r", 列キー: 文字, tint, red} */
+/* 表のページ＋図のページ（文字埋め込み型。作り方は pdf.js）
+   rows: {kind:"g", text} または {kind:"r", 列キー: 文字, tint, red} */
 async function reportPdf(s, meta, title, cols, rows, opt) {
   opt = opt || {};
-  const W = 1240, H = 1754, M = 76, TOP = M + 128, TH = 48, RH = 40, FOOT = 90;
-  cols = cols.map(c => Object.assign({ w: 1 }, c));
-  const tw = cols.reduce((a, c) => a + c.w, 0);
-  let x = M; cols.forEach(c => { c.x = x; c.px = (W - 2 * M) * c.w / tw; x += c.px; });
-  const per = Math.floor((H - M - FOOT - TOP - TH) / RH), chunks = [];
-  for (let i = 0; i < rows.length; i += per) chunks.push(rows.slice(i, i + per));
-  if (!chunks.length) chunks.push([]);
-  const figs = (opt.figs || []).filter(f => f && f.svg);
-  const total = chunks.length + figs.length, pages = [];
-  for (let p = 0; p < chunks.length; p++) {
-    const { cv, ctx } = newPage();
-    pdfHead(ctx, s, meta, title, M, W);
-    let y = TOP;
-    ctx.fillStyle = "#E8EDEA"; ctx.fillRect(M, y, W - 2 * M, TH);
-    ctx.fillStyle = "#000"; ctx.font = "700 18px " + SANS; ctx.textAlign = "center";
-    cols.forEach(c => ctx.fillText(fitText(ctx, c.t, c.px - 8), c.x + c.px / 2, y + TH / 2));
-    const y0 = y; y += TH;
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 1;
-    chunks[p].forEach(r => {
-      if (r.kind === "g") {
-        ctx.fillStyle = "#DCE5E0"; ctx.fillRect(M, y, W - 2 * M, RH);
-        ctx.fillStyle = "#000"; ctx.font = "700 19px " + SANS; ctx.textAlign = "left";
-        ctx.fillText(fitText(ctx, r.text, W - 2 * M - 24), M + 12, y + RH / 2);
-      } else {
-        if (r.tint) { ctx.fillStyle = r.tint; ctx.fillRect(M, y, W - 2 * M, RH); }
-        cols.forEach(c => {
-          const v = r[c.k] ?? "";
-          ctx.fillStyle = r.red && c.k === cols[0].k ? "#B3271E" : "#000";
-          if (c.al === "l") { ctx.font = (c === cols[0] ? "700 " : "400 ") + "20px " + SANS; ctx.textAlign = "left"; ctx.fillText(fitText(ctx, v, c.px - 16), c.x + 8, y + RH / 2); }
-          else { ctx.font = "500 20px " + MONO; ctx.textAlign = "right"; ctx.fillText(fitText(ctx, v, c.px - 16), c.x + c.px - 8, y + RH / 2); }
-        });
-        cols.slice(1).forEach(c => { ctx.beginPath(); ctx.moveTo(c.x, y); ctx.lineTo(c.x, y + RH); ctx.stroke(); });
-      }
-      ctx.beginPath(); ctx.moveTo(M, y + RH); ctx.lineTo(W - M, y + RH); ctx.stroke();
-      y += RH;
-    });
-    ctx.lineWidth = 1.6; ctx.strokeRect(M, y0, W - 2 * M, y - y0);
-    ctx.lineWidth = 1; ctx.beginPath(); cols.slice(1).forEach(c => { ctx.moveTo(c.x, y0); ctx.lineTo(c.x, y0 + TH); }); ctx.moveTo(M, y0 + TH); ctx.lineTo(W - M, y0 + TH); ctx.stroke();
-    pdfFoot(ctx, opt.note || "", p + 1, total, M, W, H);
-    pages.push(await toJpeg(cv));
-  }
-  for (let i = 0; i < figs.length; i++) {
-    const f = figs[i], { cv, ctx } = newPage();
-    pdfHead(ctx, s, meta, f.title, M, W);
-    const fw = W - 2 * M, fh = f.h || 1100;
-    try { const img = await svgImage(f.svg); ctx.drawImage(img, M, TOP, fw, fh); }
-    catch (e) { ctx.font = "400 22px " + SANS; ctx.fillStyle = "#B3271E"; ctx.textAlign = "left"; ctx.fillText("この端末では図を描けませんでした。", M, TOP + 40); }
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 1.2; ctx.strokeRect(M, TOP, fw, fh);
-    if (f.legend) { ctx.font = "400 18px " + SANS; ctx.fillStyle = "#333"; ctx.textAlign = "left"; ctx.fillText(f.legend, M, TOP + fh + 30); }
-    pdfFoot(ctx, f.note || "", chunks.length + i + 1, total, M, W, H);
-    pages.push(await toJpeg(cv));
-  }
-  return makePdf(pages);
+  const doc = new PdfDoc(title + " " + s.name), notes = [];
+  const metaLines = [["現場名", s.name], ["観測日", fmtJDate(meta.date)], ["観測者", meta.observer]].concat(opt.meta || []);
+  const head = t => pg => pdfHeader(pg, t, "", metaLines);
+  pdfTablePages(doc, head(title), cols, rows, notes, opt.note || "");
+  (opt.figs || []).forEach(f => pdfFigurePage(doc, head(f.title), f.svg, null, f.legend, notes, f.note || ""));
+  pdfFooters(doc, notes);
+  return doc.blob();
 }
 const FIG_W = 1088;
 
@@ -803,16 +758,16 @@ function geoOutItems() {
 async function geoExport(kind, site) {
   const base = safeName(site.name), d = ymd();
   const make = {
-    tpdf: async () => [await travPdf(site), base + "_トラバース観測簿_" + d + ".pdf"],
-    tcsv: async () => [travCsv(site), base + "_トラバース_" + d + ".csv"],
-    spdf: async () => [await stakePdf(site), base + "_杭打ち一覧_" + d + ".pdf"],
-    scsv: async () => [stakeCsv(site), base + "_杭打ち_" + d + ".csv"],
-    gsima: async () => [gpsSima(site), base + "_GPS用_" + d + ".sim"],
-    gpdf: async () => [await gpsPdf(site), base + "_GPS変換記録_" + d + ".pdf"],
-    gcsv: async () => [gpsCsv(site), base + "_GPS変換_" + d + ".csv"],
-    psima_std: async () => [ptsSima(site, "std"), base + "_座標_正規_" + d + ".sim"],
-    psima_local: async () => [ptsSima(site, "local"), base + "_座標_ローカル_" + d + ".sim"],
-    pcsv: async () => [ptsCsv(site), base + "_座標一覧_" + d + ".csv"]
+    tpdf: async () => [await travPdf(site), outName("トラバース観測簿", site, "pdf")],
+    tcsv: async () => [travCsv(site), outName("トラバース観測簿", site, "csv")],
+    spdf: async () => [await stakePdf(site), outName("杭打ち一覧", site, "pdf")],
+    scsv: async () => [stakeCsv(site), outName("杭打ち一覧", site, "csv")],
+    gsima: async () => [gpsSima(site), outName("GPS用座標", site, "sim")],
+    gpdf: async () => [await gpsPdf(site), outName("GPS座標変換記録", site, "pdf")],
+    gcsv: async () => [gpsCsv(site), outName("GPS座標変換記録", site, "csv")],
+    psima_std: async () => [ptsSima(site, "std"), outName("座標一覧_正規", site, "sim")],
+    psima_local: async () => [ptsSima(site, "local"), outName("座標一覧_ローカル", site, "sim")],
+    pcsv: async () => [ptsCsv(site), outName("座標一覧", site, "csv")]
   }[kind];
   if (!make) return false;
   const isPdf = /pdf$/.test(kind);

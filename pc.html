@@ -352,7 +352,7 @@ $("#bCopyHead").onclick = async () => {
 /* ---------- ファイル ---------- */
 async function readText(file) {
   const buf = await file.arrayBuffer();
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^﻿/, ""); } catch (e) { return new TextDecoder("shift_jis").decode(buf); }
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^\uFEFF/, ""); } catch (e) { return new TextDecoder("shift_jis").decode(buf); }
 }
 function packPoints(rows) { return rows.filter(used).map(r => ({ n: r.n.trim(), k: r.k === "ref" ? "ref" : "tgt", lx: r.lx.trim(), ly: r.ly.trim(), x: r.x.trim(), y: r.y.trim(), h: String(r.h).trim() })); }
 $("#bOpen").onclick = () => $("#fOpen").click();
